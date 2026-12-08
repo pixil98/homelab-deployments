@@ -36,7 +36,7 @@ spec:
         - name: campaign-manager
           # Published by github.com/pixil98/campaign-manager's CI on every push
           # to main. Renovate pins the digest once the image exists.
-          image: ghcr.io/pixil98/campaign-manager:main@sha256:25a88f09b100d54b7156c8a63fc2a0d51f2d400f4161c8c4d81407b824cf9ecc
+          image: ghcr.io/pixil98/campaign-manager:main@sha256:512a7c8db7584ad74eec2a1caf7624fadcf64e6ca0398cc0034369193a9bcdee
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

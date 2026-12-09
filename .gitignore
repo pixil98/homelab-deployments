@@ -40,3 +40,6 @@ secrets.json
 # Ignore kubeconfig
 kubeconfig
 __pycache__/
+
+# Ignore talosconfig (contains Talos admin client key)
+talosconfig

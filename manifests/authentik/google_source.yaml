@@ -33,8 +33,9 @@ stringData:
           slug: google
           enabled: true
           provider_type: google
-          consumer_key: ${secrets_apps_auth_sources_google_clientId}
-          consumer_secret: ${secrets_apps_auth_sources_google_clientSecret}
+          # ugre has no Google OAuth client yet; these render empty until it does.
+          consumer_key: ${secrets_apps_auth_sources_google_clientId:=}
+          consumer_secret: ${secrets_apps_auth_sources_google_clientSecret:=}
           authentication_flow: !Find [authentik_flows.flow, [slug, default-source-authentication]]
           enrollment_flow: !Find [authentik_flows.flow, [slug, default-source-enrollment]]
           user_matching_mode: email_link

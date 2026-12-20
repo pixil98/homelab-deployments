@@ -51,6 +51,17 @@ rejected() {
   grep -i '^www-authenticate:' /tmp/headers | grep -qi 'invalid_token'
 }
 
+# XWiki may be restarting when this runs; give it up to 15 minutes.
+tries=0
+until [ "$(curl -s -o /dev/null -w '%{http_code}' "$wiki/rest/" || true)" = 200 ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 90 ]; then
+    echo "FAIL: XWiki never answered"
+    exit 1
+  fi
+  sleep 10
+done
+
 echo "== 1. Swap this pod's service account token for an authentik token"
 response=$(token_response "$tokens/authentik" "openid profile xwtrial")
 token=$(printf '%s' "$response" | access_token)

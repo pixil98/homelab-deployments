@@ -1,0 +1,210 @@
+# authentik side of the XWiki trial; see README.md. Applied to the auth
+# namespace like the blueprints in manifests/authentik. Deleting this Secret
+# does not delete what it made: set every entry to state: absent first.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-xwiki-trial
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  xwiki-trial.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - XWiki trial
+    entries:
+      # Test groups. Members of any of them may log in to the trial wiki.
+      - model: authentik_core.group
+        id: group_base
+        identifiers: { name: xwtrial }
+        state: present
+        attrs:
+          name: xwtrial
+      - model: authentik_core.group
+        identifiers: { name: xwtrial-c1-read }
+        state: present
+        attrs:
+          name: xwtrial-c1-read
+          parents: [ !KeyOf group_base ]
+      - model: authentik_core.group
+        identifiers: { name: xwtrial-c1-write }
+        state: present
+        attrs:
+          name: xwtrial-c1-write
+          parents: [ !KeyOf group_base ]
+      - model: authentik_core.group
+        identifiers: { name: xwtrial-admin }
+        state: present
+        attrs:
+          name: xwtrial-admin
+          parents: [ !KeyOf group_base ]
+
+      # wiki_groups for people: their xwtrial groups. For the m2m-client
+      # service account: xwtrial-service, standing in for campaign-manager.
+      - model: authentik_providers_oauth2.scopemapping
+        id: scope_xwtrial
+        identifiers: { name: "XWiki trial - wiki_groups" }
+        state: present
+        attrs:
+          name: "XWiki trial - wiki_groups"
+          scope_name: xwtrial
+          description: "Your groups in the XWiki trial"
+          expression: |
+            attributes = request.user.attributes or {}
+            if attributes.get("kubernetes_subject") == "system:serviceaccount:xwiki-trial:m2m-client":
+                return {"wiki_groups": ["xwtrial-service"]}
+            return {
+                "wiki_groups": sorted(
+                    g.name for g in request.user.all_groups() if g.name.startswith("xwtrial")
+                ),
+            }
+
+      # ugre's Kubernetes service account issuer, as a source authentik trusts
+      # for client_credentials assertions. Its public keys are copied in from
+      # the API server's /openid/v1/jwks, since authentik can't fetch them
+      # from the API server anonymously. Rotating the cluster's service
+      # account signing key means updating them here. No flows: nobody logs
+      # in through this source.
+      - model: authentik_sources_oauth.oauthsourcepropertymapping
+        id: mapping_kubernetes_subject
+        identifiers: { name: "XWiki trial - Kubernetes subject" }
+        state: present
+        attrs:
+          name: "XWiki trial - Kubernetes subject"
+          expression: |
+            return {
+                "attributes": {
+                    "kubernetes_subject": info.get("sub"),
+                    "kubernetes_namespace": info.get("kubernetes.io", {}).get("namespace"),
+                },
+            }
+      - model: authentik_sources_oauth.oauthsource
+        id: source_kubernetes
+        identifiers: { slug: ugre-kubernetes }
+        state: present
+        attrs:
+          name: ugre Kubernetes service accounts
+          slug: ugre-kubernetes
+          enabled: true
+          provider_type: openidconnect
+          consumer_key: ugre-kubernetes
+          oidc_jwks: {"keys": [{"use": "sig", "kty": "RSA", "kid": "bOvz6WhnDPG004T5evorE7fJZj2SefnO67vB1B9MQOE", "alg": "RS256", "n": "2838skYzbr9tMunEpFy7Y01LA00_PUjGZk4Gc4MjE78xi_yBLcRe5lbMKcAJXe9kL91GW67YPuwLbpcfDw-xRkZNj6n0obKiXMm0kLDu4FmQ839ML9Rt5ANe05be5AKSXOvWmine_AvOmbqQ34GA653ve0s8bZbtQzpFvZI9gHGOnWWdWo3_FcfXhbqVo9q-YLC0nOS4fMa7GvAH9mKsRhi48Y3pgI1zpgQ_wjsu4H6W2diLPobdLqdabCiHiIuphW2_KvNwdatrWrlk1HsrlKwwJTGnYeqXepDOTmiYzVgwVo-tmnxBDwvsxdByF0yCrx3J6QThi3gwDAPjGKR2ACxQ5z1-5KJeEMHGXbGCp1xlV823Bds5orqD6C3iUY27YqXfX1KMAtvIjq78wuWLhdYrt9LsiQbPz40N7l7LRlx8qmktoamEKSz3z8ycak6ajyZZN1QYXRzCvrMv9ZygrxK2i62w2clrKhFtgkMYe_cmwVJcq_U4Sno13d1pkLfaEXAPpyV8OBMydLI-P-n-3xsx2eqKQgk0NtckqkdusFbapxg1mOyWYkBIHZWl1SHhPrLi45GRi2VnWdSvel2ngJZOn52LgqbPWfUR17L9T5OkJ8umD2S3Gej9m2EFytrEbDqvedTwk9fePls7cd64kQFU665ma2YedLIkDdYj948", "e": "AQAB"}]}
+          user_property_mappings:
+            - !KeyOf mapping_kubernetes_subject
+
+      # The wiki's login. Public: XWiki uses PKCE and holds no secret.
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider_wiki
+        identifiers: { name: xwiki-trial }
+        state: present
+        attrs:
+          name: xwiki-trial
+          client_type: public
+          client_id: xwiki-trial
+          grant_types:
+            - authorization_code
+            - refresh_token
+          authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, auth.${vals_info_cluster_domain}]]
+          sub_mode: hashed_user_id
+          include_claims_in_id_token: true
+          access_token_validity: minutes=5
+          refresh_token_validity: days=1
+          redirect_uris:
+            - matching_mode: strict
+              url: https://wiki-trial.${vals_info_cluster_domain}/oidc/authenticator/callback
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+            - !KeyOf scope_xwtrial
+      - model: authentik_core.application
+        id: application_wiki
+        identifiers: { slug: xwiki-trial }
+        state: present
+        attrs:
+          name: XWiki trial
+          slug: xwiki-trial
+          provider: !KeyOf provider_wiki
+          meta_launch_url: https://wiki-trial.${vals_info_cluster_domain}/
+          policy_engine_mode: any
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application_wiki
+          group: !KeyOf group_base
+          order: 0
+        state: present
+        attrs:
+          enabled: true
+
+      # Machine-to-machine: client_credentials with a Kubernetes service
+      # account token as the client assertion. Confidential, and its client
+      # secret is never set here, so authentik generates one nobody knows:
+      # only a federated assertion can get a token.
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider_m2m
+        identifiers: { name: xwiki-trial-m2m }
+        state: present
+        attrs:
+          name: xwiki-trial-m2m
+          client_type: confidential
+          client_id: xwiki-trial-m2m
+          grant_types:
+            - client_credentials
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, auth.${vals_info_cluster_domain}]]
+          include_claims_in_id_token: true
+          access_token_validity: minutes=5
+          redirect_uris: []
+          jwt_federation_sources:
+            - !KeyOf source_kubernetes
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "goauthentik.io/api"]]
+            - !KeyOf scope_xwtrial
+      - model: authentik_core.application
+        id: application_m2m
+        identifiers: { slug: xwiki-trial-m2m }
+        state: present
+        attrs:
+          name: XWiki trial (machine to machine)
+          slug: xwiki-trial-m2m
+          provider: !KeyOf provider_m2m
+          meta_launch_url: blank://blank
+          policy_engine_mode: all
+      # authentik checks an assertion's signature and expiry, but not who it
+      # is for or from. This policy pins both: only m2m-client's token, minted
+      # for the ugre-authentik audience, gets through.
+      - model: authentik_policies_expression.expressionpolicy
+        id: policy_m2m_callers
+        identifiers: { name: xwiki-trial-m2m-callers }
+        state: present
+        attrs:
+          name: xwiki-trial-m2m-callers
+          expression: |
+            jwt = request.context.get("oauth_jwt") or {}
+            audience = jwt.get("aud") or []
+            if isinstance(audience, str):
+                audience = [audience]
+            return (
+                jwt.get("iss") == "https://192.168.1.50:6443"
+                and jwt.get("sub") == "system:serviceaccount:xwiki-trial:m2m-client"
+                and "ugre-authentik" in audience
+            )
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application_m2m
+          policy: !KeyOf policy_m2m_callers
+          order: 0
+        state: present
+        attrs:
+          enabled: true

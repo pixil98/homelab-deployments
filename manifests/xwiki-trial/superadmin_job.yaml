@@ -1,0 +1,75 @@
+# Generates the superadmin password into a Secret, so it never sits in git.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: xwiki-superadmin
+  namespace: xwiki-trial
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: xwiki-superadmin
+  namespace: xwiki-trial
+rules:
+  # create can't be limited to one name; get can.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["xwiki-superadmin"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: xwiki-superadmin
+  namespace: xwiki-trial
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: xwiki-superadmin
+subjects:
+  - kind: ServiceAccount
+    name: xwiki-superadmin
+    namespace: xwiki-trial
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: xwiki-superadmin
+  namespace: xwiki-trial
+  annotations:
+    # Jobs are immutable; let Flux replace this one when it changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      serviceAccountName: xwiki-superadmin
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: generate
+          image: docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+          command: ["/bin/sh", "/scripts/generate-superadmin.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: xwiki-jobs

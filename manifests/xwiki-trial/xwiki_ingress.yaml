@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: xwiki
+  namespace: xwiki-trial
+  labels:
+    app.kubernetes.io/instance: xwiki-trial
+  annotations:
+    cert-manager.io/cluster-issuer: ${vals_infra_certManager_issuer}
+    external-dns.kubernetes.io/target: ${vals_info_cluster_publicHost}
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - wiki-trial.${vals_info_cluster_domain}
+      secretName: xwiki-tls
+  rules:
+    - host: wiki-trial.${vals_info_cluster_domain}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: xwiki
+                port:
+                  name: http

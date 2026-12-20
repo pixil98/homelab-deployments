@@ -1,0 +1,14 @@
+# XWiki's permanent directory: installed extensions, attachments, the Solr
+# index and the config files prepare.sh writes.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: xwiki-data
+  namespace: xwiki-trial
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: truenas-iscsi-ephemeral
+  resources:
+    requests:
+      storage: 10Gi

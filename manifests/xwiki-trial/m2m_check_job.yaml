@@ -1,0 +1,70 @@
+# Stands in for campaign-manager: a service account whose token is swapped
+# for an authentik token. Suspended until the bootstrap Job has finished;
+# unsuspend it in git to run the check.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: m2m-client
+  namespace: xwiki-trial
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: xwiki-m2m-check
+  namespace: xwiki-trial
+  annotations:
+    # Jobs are immutable; let Flux replace this one when it changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  suspend: true
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: m2m-client
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+          command: ["/bin/sh", "/scripts/m2m-check.sh"]
+          env:
+            - name: AUTH_URL
+              value: https://auth.${vals_info_cluster_domain}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: tokens
+              mountPath: /var/run/secrets/ugre
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: xwiki-jobs
+        # Short-lived, audience-bound tokens. authentik's policy accepts only
+        # the ugre-authentik audience; the other one is for the negative check.
+        - name: tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: ugre-authentik
+                  expirationSeconds: 600
+                  path: authentik
+              - serviceAccountToken:
+                  audience: not-authentik
+                  expirationSeconds: 600
+                  path: other-audience

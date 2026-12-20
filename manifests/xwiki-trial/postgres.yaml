@@ -1,0 +1,28 @@
+# CNPG makes the xwiki owner's credentials itself, in the xwiki-postgresql-app
+# Secret. No backups: this is a trial.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: xwiki-postgresql
+  namespace: xwiki-trial
+spec:
+  instances: 1
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ClusterImageCatalog
+    name: postgresql-system-trixie
+    major: 18
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: xwiki
+      owner: xwiki
+  storage:
+    size: 5Gi
+    storageClass: truenas-iscsi-ephemeral
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi

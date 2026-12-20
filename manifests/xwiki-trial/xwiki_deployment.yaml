@@ -1,0 +1,136 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xwiki
+  namespace: xwiki-trial
+  labels:
+    app.kubernetes.io/instance: xwiki-trial
+    app.kubernetes.io/name: xwiki
+spec:
+  replicas: 1
+  # One ReadWriteOnce volume, and XWiki keeps local state (Solr index,
+  # extensions) in it.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: xwiki-trial
+      app.kubernetes.io/name: xwiki
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: xwiki-trial
+        app.kubernetes.io/name: xwiki
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Same image as the app: it has the files prepare.sh starts from.
+        - name: prepare
+          image: docker.io/library/xwiki:18.10.1-postgres-tomcat@sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/config/prepare.sh"]
+          env:
+            # Waits here until the superadmin Job has made the Secret.
+            - name: SUPERADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xwiki-superadmin
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /usr/local/xwiki/data
+            - name: lib
+              mountPath: /lib-out
+            - name: config
+              mountPath: /config
+        - name: fetch-oidc
+          image: docker.io/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/config/fetch-oidc.sh"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: lib
+              mountPath: /lib-out
+            - name: m2
+              mountPath: /m2
+            - name: config
+              mountPath: /config
+      containers:
+        - name: xwiki
+          image: docker.io/library/xwiki:18.10.1-postgres-tomcat@sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_HOST
+              value: xwiki-postgresql-rw
+            - name: DB_DATABASE
+              value: xwiki
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: xwiki-postgresql-app
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xwiki-postgresql-app
+                  key: password
+            # The image's default heap is 1 GiB.
+            - name: JAVA_OPTS
+              value: "-Xmx1536m"
+          ports:
+            - name: http
+              containerPort: 8080
+          # The first start installs the standard flavor, which takes a while.
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              memory: 3Gi
+          volumeMounts:
+            - name: data
+              mountPath: /usr/local/xwiki/data
+            - name: lib
+              mountPath: /usr/local/tomcat/webapps/ROOT/WEB-INF/lib
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: xwiki-data
+        - name: lib
+          emptyDir: {}
+        - name: m2
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: xwiki-config

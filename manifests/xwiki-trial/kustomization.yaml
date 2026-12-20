@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - xwiki_pvc.yaml
+  - xwiki_deployment.yaml
+  - xwiki_service.yaml
+  - xwiki_ingress.yaml
+  - superadmin_job.yaml
+  - bootstrap_job.yaml
+  - m2m_check_job.yaml
+  - authentik_blueprint.yaml
+# Hashed names, so a change to any of these rolls whatever mounts it.
+configMapGenerator:
+  - name: xwiki-config
+    namespace: xwiki-trial
+    files:
+      - prepare.sh
+      - fetch-oidc.sh
+      - oidc-pom.xml
+      - xwiki.properties
+      - xwiki.cfg
+  - name: xwiki-jobs
+    namespace: xwiki-trial
+    files:
+      - generate-superadmin.sh
+      - bootstrap.sh
+      - m2m-check.sh

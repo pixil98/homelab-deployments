@@ -42,6 +42,12 @@
           <groupId>jakarta.servlet</groupId>
           <artifactId>*</artifactId>
         </exclusion>
+        <!-- Same javax.activation classes as the javax.activation jar XWiki
+             ships, under another artifact name. -->
+        <exclusion>
+          <groupId>com.sun.activation</groupId>
+          <artifactId>jakarta.activation</artifactId>
+        </exclusion>
       </exclusions>
     </dependency>
   </dependencies>

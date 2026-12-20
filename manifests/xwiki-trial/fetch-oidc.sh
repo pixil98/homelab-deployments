@@ -21,8 +21,9 @@ for jar in "$work"/deps/*.jar; do
   name=$(basename "$jar")
   # The artifact ID: the file name without its version and extension.
   artifact=$(printf '%s' "$name" | sed -E 's/-[0-9][^-]*(-[A-Za-z0-9.]+)*\.jar$//')
-  pattern=$(printf '%s' "$artifact" | sed 's/[.]/\\./g')
-  if ls /lib-out | grep -qE "^$pattern-[0-9]"; then
+  # A glob, not ls piped to grep -q: with pipefail, grep stopping early
+  # makes ls fail on SIGPIPE, and the check silently says no.
+  if compgen -G "/lib-out/$artifact-[0-9]*" > /dev/null; then
     echo "skip $name: XWiki already ships $artifact"
   else
     cp "$jar" /lib-out/

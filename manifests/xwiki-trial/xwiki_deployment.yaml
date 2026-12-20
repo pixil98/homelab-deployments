@@ -99,17 +99,20 @@ spec:
             httpGet:
               path: /
               port: http
+            timeoutSeconds: 5
             periodSeconds: 10
             failureThreshold: 90
           readinessProbe:
             httpGet:
               path: /
               port: http
+            timeoutSeconds: 5
             periodSeconds: 10
             failureThreshold: 3
           livenessProbe:
             tcpSocket:
               port: http
+            timeoutSeconds: 5
             periodSeconds: 20
             failureThreshold: 6
           resources:

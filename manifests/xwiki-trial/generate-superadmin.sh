@@ -1,6 +1,8 @@
 #!/bin/sh
-# Makes the xwiki-superadmin Secret with a random password, once. The password
-# never goes through git; only this Job and XWiki's init container read it.
+# Makes the superadmin Secret with a random password, once. The password never
+# goes through git; only this Job, XWiki's init container and the bootstrap Job
+# read it. To rotate it, change the Secret's name here and everywhere it's
+# referenced.
 #
 # Flux substitutes dollar-brace variables in everything under manifests/, this
 # file included, so variables here are only ever written as $name.
@@ -10,7 +12,7 @@ api=https://kubernetes.default.svc
 sa=/var/run/secrets/kubernetes.io/serviceaccount
 ns=$(cat "$sa/namespace")
 token=$(cat "$sa/token")
-name=xwiki-superadmin
+name=xwiki-superadmin-2
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$sa/ca.crt" \
   -H "Authorization: Bearer $token" "$api/api/v1/namespaces/$ns/secrets/$name")

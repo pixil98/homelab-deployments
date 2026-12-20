@@ -1,8 +1,8 @@
 #!/bin/sh
 # Grants the first rights in XWiki, as superadmin, once the standard flavor is
-# installed: makes the trial's groups, and gives xwtrial-service (the
-# machine-to-machine caller) and xwtrial-admin admin rights on the wiki. Safe
-# to run again.
+# installed: makes the trial's groups, gives xwtrial-service (the
+# machine-to-machine caller) and xwtrial-admin admin rights on the wiki, and
+# makes the TrialC1 space for the manual checks. Safe to run again.
 #
 # Flux substitutes dollar-brace variables in everything under manifests/, this
 # file included, so variables here are only ever written as $name.
@@ -91,6 +91,34 @@ else
   code=$(add_object "$rest/spaces/XWiki/pages/XWikiPreferences" \
     '<className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-service,XWiki.xwtrial-admin</value></property><property name="users"><value></value></property><property name="levels"><value>admin</value></property><property name="allow"><value>1</value></property>')
   report "Granted admin to XWiki.xwtrial-service and XWiki.xwtrial-admin" "$code" 201
+fi
+
+# TrialC1: the space the manual checks use. View for xwtrial-c1-read; view,
+# edit, comment and delete for xwtrial-c1-write. Allowing a right to some
+# groups on a space denies it to everyone else there.
+c1=$rest/spaces/TrialC1/pages
+if [ "$(call "$c1/WebHome")" = 404 ]; then
+  code=$(call -X PUT -H 'Content-Type: application/xml' \
+    --data '<page xmlns="http://www.xwiki.org"><title>Trial campaign 1</title><content>Only xwtrial-c1-read and xwtrial-c1-write can see this page, and only xwtrial-c1-write can edit it.</content></page>' \
+    "$c1/WebHome")
+  report "Made TrialC1.WebHome" "$code" 201
+fi
+if [ "$(call "$c1/WebPreferences")" = 404 ]; then
+  code=$(call -X PUT -H 'Content-Type: application/xml' \
+    --data '<page xmlns="http://www.xwiki.org"><title>TrialC1 preferences</title><content></content></page>' \
+    "$c1/WebPreferences")
+  report "Made TrialC1.WebPreferences" "$code" 201
+fi
+call "$c1/WebPreferences/objects/XWiki.XWikiGlobalRights" > /dev/null
+if grep -q '<objectSummary' /tmp/body; then
+  echo "TrialC1's rights are already set"
+else
+  code=$(add_object "$c1/WebPreferences" \
+    '<className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-c1-read</value></property><property name="users"><value></value></property><property name="levels"><value>view</value></property><property name="allow"><value>1</value></property>')
+  report "Gave XWiki.xwtrial-c1-read view on TrialC1" "$code" 201
+  code=$(add_object "$c1/WebPreferences" \
+    '<className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-c1-write</value></property><property name="users"><value></value></property><property name="levels"><value>view,edit,comment,delete</value></property><property name="allow"><value>1</value></property>')
+  report "Gave XWiki.xwtrial-c1-write view and edit on TrialC1" "$code" 201
 fi
 
 if [ "$failed" != 0 ]; then

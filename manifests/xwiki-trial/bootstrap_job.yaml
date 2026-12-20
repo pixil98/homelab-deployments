@@ -30,7 +30,7 @@ spec:
             - name: SUPERADMIN_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: xwiki-superadmin
+                  name: xwiki-superadmin-2
                   key: password
           securityContext:
             allowPrivilegeEscalation: false

@@ -85,11 +85,13 @@ call "$token" "$prefs/objects/XWiki.XWikiGlobalRights" > /dev/null
 if grep -q '<objectSummary' /tmp/body; then
   echo "PASS: rights already set"
 else
-  read_code=$(call "$token" -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
-    --data 'className=XWiki.XWikiGlobalRights&property%23groups=XWiki.xwtrial-c1-read&property%23users=&property%23levels=view&property%23allow=1' \
+  # XML, not a form: XWiki refuses form-encoded REST POSTs without a CSRF
+  # form token.
+  read_code=$(call "$token" -X POST -H 'Content-Type: application/xml' \
+    --data '<object xmlns="http://www.xwiki.org"><className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-c1-read</value></property><property name="users"><value></value></property><property name="levels"><value>view</value></property><property name="allow"><value>1</value></property></object>' \
     "$prefs/objects")
-  write_code=$(call "$token" -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
-    --data 'className=XWiki.XWikiGlobalRights&property%23groups=XWiki.xwtrial-c1-write&property%23users=&property%23levels=view,edit,comment,delete&property%23allow=1' \
+  write_code=$(call "$token" -X POST -H 'Content-Type: application/xml' \
+    --data '<object xmlns="http://www.xwiki.org"><className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-c1-write</value></property><property name="users"><value></value></property><property name="levels"><value>view,edit,comment,delete</value></property><property name="allow"><value>1</value></property></object>' \
     "$prefs/objects")
   if [ "$read_code" = 201 ] && [ "$write_code" = 201 ]; then
     echo "PASS"

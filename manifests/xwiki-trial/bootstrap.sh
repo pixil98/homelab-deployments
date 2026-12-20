@@ -17,6 +17,25 @@ call() {
   curl -sS -u "$creds" -o /tmp/body -w '%{http_code}' "$@" || echo 000
 }
 
+# Adds an object to a page. XML, not a form: XWiki refuses form-encoded REST
+# POSTs without a CSRF form token. $1 is the page URL, $2 the object's XML
+# properties.
+add_object() {
+  call -X POST -H 'Content-Type: application/xml' \
+    --data "<object xmlns=\"http://www.xwiki.org\">$2</object>" "$1/objects"
+}
+
+failed=0
+# $1: what was done, $2: the status, $3: the status that means success.
+report() {
+  echo "$1: $2"
+  if [ "$2" != "$3" ]; then
+    failed=1
+    head -c 300 /tmp/body
+    echo
+  fi
+}
+
 wait_for() {
   description=$1
   url=$2
@@ -44,15 +63,14 @@ for group in xwtrial-service xwtrial-admin xwtrial-c1-read xwtrial-c1-write; do
     code=$(call -X PUT -H 'Content-Type: application/xml' \
       --data "<page xmlns=\"http://www.xwiki.org\"><title>$group</title><content>{{include reference=\"XWiki.XWikiGroupSheet\"/}}</content></page>" \
       "$page")
-    echo "Made page XWiki.$group: $code"
+    report "Made page XWiki.$group" "$code" 201
   fi
   call "$page/objects/XWiki.XWikiGroups" > /dev/null
   if grep -q '<objectSummary' /tmp/body; then
     echo "XWiki.$group is already a group"
   else
-    code=$(call -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
-      --data 'className=XWiki.XWikiGroups&property%23member=' "$page/objects")
-    echo "Made XWiki.$group a group: $code"
+    code=$(add_object "$page" '<className>XWiki.XWikiGroups</className><property name="member"><value></value></property>')
+    report "Made XWiki.$group a group" "$code" 201
   fi
 done
 
@@ -68,10 +86,13 @@ done
 if [ "$found" = yes ]; then
   echo "The admin right for the trial groups is already there"
 else
-  code=$(call -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
-    --data 'className=XWiki.XWikiGlobalRights&property%23groups=XWiki.xwtrial-service,XWiki.xwtrial-admin&property%23users=&property%23levels=admin&property%23allow=1' \
-    "$rest/spaces/XWiki/pages/XWikiPreferences/objects")
-  echo "Granted admin to XWiki.xwtrial-service and XWiki.xwtrial-admin: $code"
+  code=$(add_object "$rest/spaces/XWiki/pages/XWikiPreferences" \
+    '<className>XWiki.XWikiGlobalRights</className><property name="groups"><value>XWiki.xwtrial-service,XWiki.xwtrial-admin</value></property><property name="users"><value></value></property><property name="levels"><value>admin</value></property><property name="allow"><value>1</value></property>')
+  report "Granted admin to XWiki.xwtrial-service and XWiki.xwtrial-admin" "$code" 201
 fi
 
+if [ "$failed" != 0 ]; then
+  echo "Bootstrap failed" >&2
+  exit 1
+fi
 echo "Bootstrap done"

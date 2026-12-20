@@ -78,7 +78,9 @@ prefs=$rest/spaces/XWiki/pages/XWikiPreferences/objects/XWiki.XWikiGlobalRights
 found=no
 n=0
 while [ "$(call "$prefs/$n/properties/groups")" = 200 ]; do
-  if grep -q 'xwtrial-service' /tmp/body; then
+  # Only the value: the rest of the response describes the property, and
+  # can mention any group.
+  if grep -o '<value>[^<]*</value>' /tmp/body | grep -q 'xwtrial-service'; then
     found=yes
   fi
   n=$((n + 1))

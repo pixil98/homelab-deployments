@@ -23,20 +23,57 @@ stringData:
         state: present
         attrs:
           name: xwtrial
+      # Services that act as campaign-manager in the wiki. Not under the base
+      # group: services don't log in to the wiki's login provider.
+      - model: authentik_core.group
+        id: group_service
+        identifiers: { name: xwtrial-service }
+        state: present
+        attrs:
+          name: xwtrial-service
+
+      # The m2m-client service account's user, created here before its first
+      # token swap. Left to the swap, authentik would create it with an expiry
+      # equal to the Kubernetes token's, and its cleanup task would delete it
+      # (and its groups and permissions) unless another swap came first. A
+      # swap that finds this user only updates it: no expiry, groups kept.
+      # The swap finds it only if it's a service account marked generated,
+      # under the username the source mapping below gives it. The other
+      # fields match what the swap writes, so the two don't undo each other.
+      - model: authentik_core.user
+        id: user_m2m_client
+        identifiers: { username: m2m-client@xwiki-trial }
+        state: present
+        attrs:
+          username: m2m-client@xwiki-trial
+          name: Kubernetes service account xwiki-trial/m2m-client
+          type: service_account
+          path: goauthentik.io/sources/ugre-kubernetes
+          attributes:
+            goauthentik.io/user/generated: true
+            kubernetes_subject: system:serviceaccount:xwiki-trial:m2m-client
+            kubernetes_namespace: xwiki-trial
+          groups:
+            - !KeyOf group_service
+      # The user authentik generated for m2m-client before usernames came from
+      # the source mapping.
+      - model: authentik_core.user
+        identifiers: { username: "xwiki-trial-m2m-system:serviceaccount:xwiki-trial:m2m-client" }
+        state: absent
+
       - model: authentik_core.group
         identifiers: { name: xwtrial-c1-read }
         state: present
         attrs:
           name: xwtrial-c1-read
           parents: [ !KeyOf group_base ]
-        # Check 6: can the account authentik generates for the m2m-client
-        # service account be given permissions? Only on this one group, the
-        # way campaign-manager's account would get them on its own groups.
-        # The account exists only after its first token swap. The permission
-        # needs its app label even here, whatever the blueprint docs show.
+        # Check 6: can m2m-client's user be given permissions? Only on this
+        # one group, the way campaign-manager's would get them on its own
+        # groups. The permission needs its app label even here, whatever the
+        # blueprint docs show.
         permissions:
           - permission: authentik_core.view_group
-            user: !Find [authentik_core.user, [username, "xwiki-trial-m2m-system:serviceaccount:xwiki-trial:m2m-client"]]
+            user: !KeyOf user_m2m_client
       - model: authentik_core.group
         identifiers: { name: xwtrial-c1-write }
         state: present
@@ -50,8 +87,8 @@ stringData:
           name: xwtrial-admin
           parents: [ !KeyOf group_base ]
 
-      # wiki_groups for people: their xwtrial groups. For the m2m-client
-      # service account: xwtrial-service, standing in for campaign-manager.
+      # wiki_groups: the user's xwtrial groups, for people and services alike.
+      # m2m-client gets xwtrial-service through its group membership.
       - model: authentik_providers_oauth2.scopemapping
         id: scope_xwtrial
         identifiers: { name: "XWiki trial - wiki_groups" }
@@ -61,9 +98,6 @@ stringData:
           scope_name: xwtrial
           description: "Your groups in the XWiki trial"
           expression: |
-            attributes = request.user.attributes or {}
-            if attributes.get("kubernetes_subject") == "system:serviceaccount:xwiki-trial:m2m-client":
-                return {"wiki_groups": ["xwtrial-service"]}
             return {
                 "wiki_groups": sorted(
                     g.name for g in request.user.all_groups() if g.name.startswith("xwtrial")
@@ -82,13 +116,24 @@ stringData:
         state: present
         attrs:
           name: "XWiki trial - Kubernetes subject"
+          # One user per service account, whichever provider it gets a token
+          # from: authentik's default username starts with the provider name.
+          # "@" can't appear in a Kubernetes name, so no two service accounts
+          # map to the same username.
           expression: |
-            return {
+            kubernetes = info.get("kubernetes.io") or {}
+            namespace = kubernetes.get("namespace")
+            account = (kubernetes.get("serviceaccount") or {}).get("name")
+            properties = {
                 "attributes": {
                     "kubernetes_subject": info.get("sub"),
-                    "kubernetes_namespace": info.get("kubernetes.io", {}).get("namespace"),
+                    "kubernetes_namespace": namespace,
                 },
             }
+            if namespace and account:
+                properties["username"] = account + "@" + namespace
+                properties["name"] = "Kubernetes service account " + namespace + "/" + account
+            return properties
       - model: authentik_sources_oauth.oauthsource
         id: source_kubernetes
         identifiers: { slug: ugre-kubernetes }
@@ -197,8 +242,10 @@ stringData:
           meta_launch_url: blank://blank
           policy_engine_mode: all
       # authentik checks an assertion's signature and expiry, but not who it
-      # is for or from. This policy pins both: only m2m-client's token, minted
-      # for the ugre-authentik audience, gets through.
+      # is for or from. This policy pins both: only the trial's two service
+      # accounts' tokens, minted for the ugre-authentik audience, get through.
+      # m2m-unprepared has no pre-created user, to show what happens without
+      # one.
       - model: authentik_policies_expression.expressionpolicy
         id: policy_m2m_callers
         identifiers: { name: xwiki-trial-m2m-callers }
@@ -206,13 +253,17 @@ stringData:
         attrs:
           name: xwiki-trial-m2m-callers
           expression: |
+            callers = {
+                "system:serviceaccount:xwiki-trial:m2m-client",
+                "system:serviceaccount:xwiki-trial:m2m-unprepared",
+            }
             jwt = request.context.get("oauth_jwt") or {}
             audience = jwt.get("aud") or []
             if isinstance(audience, str):
                 audience = [audience]
             return (
                 jwt.get("iss") == "https://192.168.1.50:6443"
-                and jwt.get("sub") == "system:serviceaccount:xwiki-trial:m2m-client"
+                and jwt.get("sub") in callers
                 and "ugre-authentik" in audience
             )
       - model: authentik_policies.policybinding

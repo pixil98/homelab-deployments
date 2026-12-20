@@ -34,9 +34,16 @@ carries them to XWiki, which keeps memberships in step with the claim:
 | `xwtrial-c1-read` | Can view the `TrialC1` space |
 | `xwtrial-c1-write` | Can view and edit the `TrialC1` space |
 | `xwtrial-admin` | XWiki admin |
+| `xwtrial-service` | Services acting as campaign-manager in the wiki; XWiki admin |
 
-`xwtrial-service` isn't an authentik group. The scope mapping gives it to the
-`m2m-client` service account's tokens only, standing in for campaign-manager.
+## Service users
+
+A service account's token swap gives authentik a user named
+`<service account>@<namespace>`, set by the source's property mapping. The
+blueprint creates `m2m-client@xwiki-trial` ahead of its first swap and puts it
+in `xwtrial-service`, so its token carries that group like a person's would.
+Left to the swap, authentik would create the user with an expiry and its
+cleanup task would delete it.
 
 ## Manual checks
 

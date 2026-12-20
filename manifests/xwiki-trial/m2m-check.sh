@@ -117,5 +117,13 @@ if [ -z "$api_token" ]; then
 fi
 code=$(call "$api_token" "$AUTH_URL/api/v3/core/users/me/")
 echo "users/me: $code $(grep -o '"username":"[^"]*"' /tmp/body)"
-code=$(call "$api_token" "$AUTH_URL/api/v3/core/groups/?page_size=1")
-echo "Listing groups, which needs a permission: $code"
+# The blueprint gives this account view_group on xwtrial-c1-read only, so
+# the list should hold that group and nothing else.
+code=$(call "$api_token" "$AUTH_URL/api/v3/core/groups/?page_size=50&include_users=false&include_children=false&include_parents=false")
+count=$(grep -o '"count":[0-9]*' /tmp/body | head -1)
+names=$(grep -o '"name":"[^"]*"' /tmp/body | tr '\n' ' ')
+if [ "$code" = 200 ] && [ "$count" = '"count":1' ] && printf '%s' "$names" | grep -q '"name":"xwtrial-c1-read"'; then
+  echo "PASS: sees only the group it was given: $names"
+else
+  echo "FAIL: $code $count $names"
+fi

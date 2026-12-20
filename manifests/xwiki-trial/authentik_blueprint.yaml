@@ -29,6 +29,14 @@ stringData:
         attrs:
           name: xwtrial-c1-read
           parents: [ !KeyOf group_base ]
+        # Check 6: can the account authentik generates for the m2m-client
+        # service account be given permissions? Only on this one group, the
+        # way campaign-manager's account would get them on its own groups.
+        # The account exists only after its first token swap. The permission
+        # needs its app label even here, whatever the blueprint docs show.
+        permissions:
+          - permission: authentik_core.view_group
+            user: !Find [authentik_core.user, [username, "xwiki-trial-m2m-system:serviceaccount:xwiki-trial:m2m-client"]]
       - model: authentik_core.group
         identifiers: { name: xwtrial-c1-write }
         state: present

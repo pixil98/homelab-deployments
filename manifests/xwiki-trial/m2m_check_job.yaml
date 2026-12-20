@@ -1,6 +1,7 @@
 # Stands in for campaign-manager: a service account whose token is swapped
-# for an authentik token. Suspended until the bootstrap Job has finished;
-# unsuspend it in git to run the check.
+# for an authentik token. Needs the bootstrap Job to have finished; it was
+# suspended until then. To run it again, change anything in its pod spec or
+# m2m-check.sh, and Flux replaces the Job.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -17,7 +18,7 @@ metadata:
     # Jobs are immutable; let Flux replace this one when it changes.
     kustomize.toolkit.fluxcd.io/force: enabled
 spec:
-  suspend: true
+  suspend: false
   backoffLimit: 0
   template:
     spec:

@@ -24,7 +24,8 @@ apply() {
   while IFS= read -r line; do
     case "$line" in '' | '#'*) continue ;; esac
     key=$(printf '%s' "$line" | cut -d= -f1 | sed 's/[[:space:]]*$//')
-    pattern=$(printf '%s' "$key" | sed 's/[][.*^$]/\\&/g')
+    # Keys are letters, digits and dots; only the dots need escaping.
+    pattern=$(printf '%s' "$key" | sed 's/[.]/\\./g')
     grep -v -E "^[[:space:]]*$pattern[[:space:]]*=" "$work" > "$work.next" || true
     mv "$work.next" "$work"
   done < "$overrides"
@@ -42,6 +43,7 @@ apply "$webinf/xwiki.properties" /config/xwiki.properties "$data/xwiki.propertie
 apply "$webinf/xwiki.cfg" /config/xwiki.cfg "$data/xwiki.cfg"
 
 # Kept out of the ConfigMap: it comes from the Secret the superadmin Job made.
+sed -i '/^[[:space:]]*xwiki[.]superadminpassword[[:space:]]*=/d' "$data/xwiki.cfg"
 printf 'xwiki.superadminpassword=%s\n' "$SUPERADMIN_PASSWORD" >> "$data/xwiki.cfg"
 chmod 600 "$data/xwiki.cfg"
 

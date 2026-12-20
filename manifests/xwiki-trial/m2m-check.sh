@@ -7,6 +7,7 @@
 # Flux substitutes dollar-brace variables in everything under manifests/, this
 # file included, so variables here are only ever written as $name.
 set -u
+. /scripts/m2m-lib.sh
 
 wiki=http://xwiki.xwiki-trial.svc:8080
 rest=$wiki/rest/wikis/xwiki
@@ -22,20 +23,6 @@ jwt_part() {
   esac
   printf '%s' "$part" | base64 -d 2>/dev/null
   echo
-}
-
-# $1: the service account token file, $2: the scopes.
-token_response() {
-  curl -sS -X POST "$AUTH_URL/application/o/token/" \
-    --data-urlencode grant_type=client_credentials \
-    --data-urlencode client_id=xwiki-trial-m2m \
-    --data-urlencode client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
-    --data-urlencode "client_assertion=$(cat "$1")" \
-    --data-urlencode "scope=$2"
-}
-
-access_token() {
-  sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p'
 }
 
 # Prints the status; the body goes to /tmp/body and the headers to
@@ -72,7 +59,14 @@ fi
 echo "PASS. Header:"
 jwt_part "$token" 1
 echo "Claims:"
-jwt_part "$token" 2
+claims=$(jwt_part "$token" 2)
+echo "$claims"
+# m2m-client's user is in the xwtrial-service group, and nothing else.
+if printf '%s' "$claims" | grep -q '"wiki_groups": *\[ *"xwtrial-service" *\]'; then
+  echo "PASS: wiki_groups comes from the user's group"
+else
+  echo "FAIL: wiki_groups isn't [\"xwtrial-service\"]"
+fi
 
 echo "== 2. The same swap with a token for another audience must be refused"
 response=$(token_response "$tokens/other-audience" "openid xwtrial")
@@ -116,7 +110,13 @@ if [ -z "$api_token" ]; then
   exit 0
 fi
 code=$(call "$api_token" "$AUTH_URL/api/v3/core/users/me/")
-echo "users/me: $code $(grep -o '"username":"[^"]*"' /tmp/body)"
+# The source mapping names the user after the service account, and the
+# blueprint created it under that name.
+if [ "$code" = 200 ] && grep -q '"username":"m2m-client@xwiki-trial"' /tmp/body; then
+  echo "PASS: users/me is m2m-client@xwiki-trial"
+else
+  echo "FAIL: users/me: $code $(grep -o '"username":"[^"]*"' /tmp/body)"
+fi
 # The blueprint gives this account view_group on xwtrial-c1-read only, so
 # the list should hold that group and nothing else.
 code=$(call "$api_token" "$AUTH_URL/api/v3/core/groups/?page_size=50&include_users=false&include_children=false&include_parents=false")

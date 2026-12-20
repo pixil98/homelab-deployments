@@ -73,3 +73,68 @@ spec:
                   audience: not-authentik
                   expirationSeconds: 600
                   path: other-audience
+---
+# A service account with no user created ahead of time, for README's service
+# user check. Swaps its token once; see m2m-unprepared.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: m2m-unprepared
+  namespace: xwiki-trial
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: xwiki-m2m-unprepared
+  namespace: xwiki-trial
+  annotations:
+    # Jobs are immutable; let Flux replace this one when it changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: m2m-unprepared
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: swap
+          image: docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+          command: ["/bin/sh", "/scripts/m2m-unprepared.sh"]
+          env:
+            - name: AUTH_URL
+              value: https://auth.${vals_info_cluster_domain}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: tokens
+              mountPath: /var/run/secrets/ugre
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: xwiki-jobs
+        - name: tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: ugre-authentik
+                  expirationSeconds: 600
+                  path: authentik

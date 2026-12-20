@@ -26,4 +26,6 @@ configMapGenerator:
     files:
       - generate-superadmin.sh
       - bootstrap.sh
+      - m2m-lib.sh
       - m2m-check.sh
+      - m2m-unprepared.sh

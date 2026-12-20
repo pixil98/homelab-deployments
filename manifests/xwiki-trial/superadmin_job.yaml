@@ -50,6 +50,10 @@ spec:
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
+        # The curl image names its user rather than numbering it, which
+        # runAsNonRoot can't check, so pin a numeric one.
+        runAsUser: 65534
+        runAsGroup: 65534
         seccompProfile:
           type: RuntimeDefault
       containers:

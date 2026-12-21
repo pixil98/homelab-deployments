@@ -53,7 +53,7 @@ spec:
             - name: config
               mountPath: /config
         - name: fetch-oidc
-          image: docker.io/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
+          image: docker.io/library/maven:3.10-eclipse-temurin-21@sha256:f730a52ec8fe6a7d1de467e7e06f5dc002691ef6c631ef6b7fb166f56b6e1ba2
           imagePullPolicy: IfNotPresent
           command: ["/bin/bash", "/config/fetch-oidc.sh"]
           resources:

@@ -39,7 +39,7 @@ spec:
       initContainers:
         # Same image as the app, for its curl and tar.
         - name: prepare-storage
-          image: docker.io/dokuwiki/dokuwiki:stable@sha256:9630dc47321c1553c47486a6027ffb3367b2ebc3a579e30d0294bcaaa761287a
+          image: docker.io/dokuwiki/dokuwiki:stable@sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97
           imagePullPolicy: IfNotPresent
           command: ["/bin/bash", "/config/prepare-storage.sh"]
           securityContext:
@@ -68,7 +68,7 @@ spec:
         # would miss hotfixes. Every new release or rebuild arrives as a digest
         # update instead.
         - name: dokuwiki
-          image: docker.io/dokuwiki/dokuwiki:stable@sha256:9630dc47321c1553c47486a6027ffb3367b2ebc3a579e30d0294bcaaa761287a
+          image: docker.io/dokuwiki/dokuwiki:stable@sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

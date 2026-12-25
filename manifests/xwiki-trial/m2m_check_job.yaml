@@ -23,9 +23,9 @@ spec:
   template:
     metadata:
       annotations:
-        # Changing this runs the check again. Last changed to check the
-        # gateway's published image.
-        xwiki-trial/run-for: token-gateway-image
+        # Changing this runs the check again. Last changed to check that
+        # XWiki takes the gateway's new key after only the gateway restarted.
+        xwiki-trial/run-for: gateway-restarted-alone
     spec:
       serviceAccountName: m2m-client
       automountServiceAccountToken: false

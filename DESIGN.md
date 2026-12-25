@@ -210,21 +210,42 @@ It runs at startup and every minute.
 
 ## CM's permissions in Authentik
 
-CM's service account needs to:
+CM's service user gets one role, `campaign-manager`, with:
 
-- view users and groups
-- create groups, and change their attributes
-- add users to groups, and remove them
-- deactivate users
-- view and delete access and refresh tokens
-- create, view and delete invitations, once invitations are designed
+- **Global permissions:** create groups, view groups and users, and change
+  users (to ban people). Later: view and delete access and refresh tokens,
+  and create, view and delete invitations, once invitations are designed.
+- **Initial permissions** on the role: when CM creates a group through the
+  API, Authentik gives the role view, change, delete, and add and remove
+  members on that group alone. So CM never holds member permissions on a
+  group it didn't create, such as `campaigns-admin`.
+- **A permission check,** bound to creating and changing groups and changing
+  users, that applies only to holders of the role. Authentik's permissions
+  alone don't stop CM escalating: creating a group checks neither the members
+  it's given nor its parent (only that the parent isn't a superuser group),
+  and changing users covers their groups. Since members of a child group
+  count as members of its parents, CM could otherwise get anyone into any
+  non-superuser group. The check lets CM:
+  - create groups only under `campaigns` or one of its own campaign groups,
+    with only a name, a parent and attributes
+  - change only its own groups' names and attributes, and only with PATCH
+  - change only `is_active` on users, and only for people: never service
+    accounts, superusers or members of `campaigns-admin`
 
-**Concern:** Authentik can grant permission to change a group's members
-globally or for a single group. If CM gets it globally, it could add anyone
-to `campaigns-admin`. A global permission to change users would likewise let
-it deactivate admins. CM's member permissions should cover only the groups it
-created, but I haven't yet worked out how to grant per-group permissions on
-groups CM creates while it runs.
+The trial checked all of this on 2026-12-25 with a stand-in for CM (see the
+trial results): without the check every escalation worked, and with it each
+was refused while everything CM needs still worked.
+
+Two catches:
+
+- **Both are preview features.** The check only runs while Authentik's
+  custom permissions flag is on (System > Settings > Flags), which can't be
+  set from a blueprint and is turned on by hand. Turning it off, or an
+  Authentik upgrade that renames an endpoint, disables the check silently.
+  So the trial's check Job, which tries each escalation and expects a
+  refusal, should run after every Authentik upgrade.
+- **Each endpoint can be bound to only one check.** Anything else that needs
+  a check on the same endpoints has to share CM's.
 
 ## Service-to-service authentication
 
@@ -352,6 +373,10 @@ browser login is the trial's manual check 1.
    names for just the campaigns the caller belongs to. CM is command-line
    only today, so that's new work.
 4. Admins can create campaigns and manage the members of every campaign.
+5. `campaign_admin` counts members of child groups of `campaigns-admin`,
+   the way Authentik groups normally inherit. It's the least work, and the
+   permission check stops CM from creating such child groups. Easy to
+   change later.
 
 ## Not covered here
 
@@ -362,18 +387,12 @@ browser login is the trial's manual check 1.
 
 ## To verify before building
 
-- The exact names of the Authentik permissions listed above, and how to grant
-  per-group permissions on groups CM creates.
+- The exact names of the token and invitation permissions listed above.
 - That Authentik refuses a token refresh for a deactivated user.
 - The query syntax for finding groups by attribute. The groups API has a
   query language that can search attributes, but I haven't tried it. It isn't
   required: CM can list all groups and filter them itself.
-- Whether Authentik gives the creator of a group any object permissions on
-  it. That decides how CM gets member permissions on groups it creates.
 - Trial checks 1 to 3, which need a browser login (see the trial results).
-- That XWiki fetches the gateway's new key when only the gateway restarts.
-  The plugin's source says it fetches keys again for a key it doesn't know,
-  but so far XWiki has always restarted along with the gateway.
 - Which XWiki setting gives token and login users readable names (see the
   trial results).
 
@@ -426,6 +445,13 @@ ugre runs Authentik 2026.11.1.
   sent directly, and the gateway refuses a missing, malformed or altered
   token without passing it on. Checked with the gateway built from source and
   again with its published image (trial, m2m check, 2026-12-25).
+- After only the token gateway restarted, with a new key, XWiki fetched the
+  key and accepted the gateway's tokens without restarting itself (trial,
+  2026-12-25).
+- Initial permissions give CM's role member permissions on just the groups
+  it creates, and a permission check bound to the group and user endpoints
+  stops every escalation the trial tried (trial, permissions check,
+  2026-12-25).
 - XWiki's standard flavor lets every logged-in user edit any space that has
   no rights of its own (`XWikiAllGroup` has edit on the whole wiki). Campaign
   spaces are safe because their own rights shut everyone else out, but the

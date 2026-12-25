@@ -2,8 +2,9 @@
 
 A throwaway trial of XWiki as the replacement for DokuWiki. It also tests
 machine-to-machine auth through authentik with Kubernetes service account
-tokens. Everything lives in the `xwiki-trial` namespace, except one blueprint
-Secret in `auth`. Delete the whole thing once the trial is written up (see
+tokens, and how far a permission check can limit campaign-manager's
+authentik permissions. Everything lives in the `xwiki-trial` namespace,
+except two blueprint Secrets in `auth`. Delete the whole thing once the trial is written up (see
 Teardown).
 
 ## What runs
@@ -20,6 +21,7 @@ Teardown).
 | The token gateway ([pixil98/token-gateway](https://github.com/pixil98/token-gateway)), a sidecar in XWiki's pod, and its Service `xwiki-gateway` | `xwiki_deployment.yaml`, `xwiki_service.yaml` |
 | The machine-to-machine checks | `m2m_check_job.yaml`, `m2m-lib.sh`, `m2m-check.sh`, `m2m-unprepared.sh` |
 | The account check | `account_check_job.yaml`, `account-check.sh` |
+| The permissions check: a stand-in campaign-manager's role, initial permissions and permission check, and the Job that tries them | `perms_blueprint.yaml`, `perms_check_job.yaml`, `perms-check.sh` |
 
 Nothing is configured in XWiki's admin UI. The superadmin account exists only
 so the bootstrap Job can grant the first rights. Production needs a different
@@ -80,6 +82,15 @@ The m2m check's steps 3 to 7 cover it in the cluster: writing a page and
 reading `TrialC1` through the gateway, XWiki still refusing authentik's token
 sent directly, and the gateway refusing a missing, malformed or altered
 token. Read them with `kubectl -n xwiki-trial logs job/xwiki-m2m-check`.
+
+The gateway makes a new key on every start, and XWiki fetches keys again
+when a token arrives signed with one it doesn't know. To check that without
+restarting XWiki, only the gateway was restarted on 2026-12-25, by stopping
+its process from a temporary debug container (`kubectl debug --target
+token-gateway`, running as the gateway's user, outside git). XWiki kept
+running, and the m2m check run after it (commit f37e96e) passed: the write
+and read through the gateway worked with the new key. The debug container
+stays in the pod's spec, stopped, until the pod is replaced.
 
 ## Manual checks
 
@@ -142,11 +153,61 @@ page, then deletes them. `TrialPlain` tries to give itself rights on
 campaign page. Each of those must be refused. Read the result with
 `kubectl -n xwiki-trial logs job/xwiki-account-check`.
 
+## Permissions check
+
+Can campaign-manager manage the members of only the groups it creates, and
+nothing past them? `perms_blueprint.yaml` sets up a stand-in, the service
+account `perms-cm`, with what campaign-manager would get:
+
+- the role `xwtrial-cm`, with global permissions to create groups, view
+  groups and users, and change users (to ban people)
+- initial permissions on that role: when it creates a group, authentik gives
+  the role view, change, delete, and add and remove members on that group
+  alone
+- the permission check `xwtrial-cm limits`, bound to creating and changing
+  groups and changing users, which applies only to holders of the role
+
+`perms_check_job.yaml` runs `perms-check.sh` as `perms-cm`, with
+`CHECK_BOUND` saying whether the check is there yet. The groups and users it
+acts on are made by the blueprint and stand in for real ones:
+`xwtrial-perms-base` for `campaigns`, `xwtrial-perms-privileged` for
+`campaigns-admin` or another app's admin group (it has no bindings, so
+getting into it grants nothing), a person to ban, a member of the privileged
+group, and another service's account.
+
+Results, 2026-12-25 (commits 221bc4c without the check, cb7ddec with it):
+
+| Step | No check | With the check |
+|---|---|---|
+| Create a campaign group under the base group, and a role group under it | works | works |
+| Add a person to its own group, remove them, change its own group | works | works |
+| Ban a person and unban them | works | works |
+| Add a person to a group it didn't create, or change one | refused by authentik | refused by authentik |
+| Create a group under the privileged group, with itself as a member | **works** | refused |
+| Create a group with the privileged group as its child | **works** | refused |
+| Move its own group under the privileged group | **works** | refused |
+| Create a group under one of its role groups | works | refused |
+| Replace a whole group with PUT | works | refused |
+| Add itself to the privileged group by editing its own user | **works** | refused |
+| Change a person's other fields | works | refused |
+| Ban a member of the privileged group | **works** | refused |
+| Deactivate another service's account | **works** | refused |
+
+Without the check every escalation worked, and was undone right after. With
+it, authentik's log shows each refusal as the check's, with the reason it
+gives. Read the run with `kubectl -n xwiki-trial logs job/xwiki-perms-check`.
+
+The check only runs while authentik's custom permissions flag is on (Admin >
+System > Settings > Flags). It was turned on by hand for this trial: system
+settings can't be set from a blueprint. Turning it off disables the check
+silently, so the escalations would work again.
+
 ## Teardown
 
-1. Change the blueprint's entries to `state: absent` and let it apply, so
-   authentik deletes the groups, m2m-client's user, providers, applications,
-   source and mappings. If `m2m-unprepared@xwiki-trial` still exists, delete
-   it too.
+1. Change both blueprints' entries to `state: absent` and let them apply, so
+   authentik deletes the groups, users, providers, applications, source,
+   mappings, role, initial permissions and permission check. If
+   `m2m-unprepared@xwiki-trial` still exists, delete it too. Leave the custom
+   permissions flag on if the real permission check exists by then.
 2. Delete `flux/apps/xwiki-trial.yaml` and this directory. Flux prunes the
    namespace and the blueprint Secret.

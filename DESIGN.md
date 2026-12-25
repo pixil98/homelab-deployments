@@ -244,8 +244,10 @@ Two catches:
   custom permissions flag is on (System > Settings > Flags), which can't be
   set from a blueprint and is turned on by hand. Turning it off, or an
   Authentik upgrade that renames an endpoint, disables the check silently.
-  So the trial's check Job, which tries each escalation and expects a
-  refusal, should run after every Authentik upgrade.
+  So a check Job that tries each escalation and expects a refusal, like the
+  trial's, should run against CM's real account after every Authentik
+  upgrade. The real blueprint takes over the trial's endpoints by deleting
+  the trial's check first.
 - **Each endpoint can be bound to only one check.** Anything else that needs
   a check on the same endpoints has to share CM's.
 

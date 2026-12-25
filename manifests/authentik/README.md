@@ -61,8 +61,10 @@ it into any group that isn't a superuser group, so a permission check limits
 it further. The XWiki trial showed both (`manifests/xwiki-trial`, permissions
 check). The check only runs while authentik's custom permissions flag is on
 (Admin > System > Settings > Flags), which was turned on by hand: blueprints
-can't set it. Run the trial's check again after an authentik upgrade, since a
-renamed endpoint disables a check silently.
+can't set it. An authentik upgrade that renames an endpoint disables a check
+silently, so a Job that tries each escalation and expects a refusal should
+run after every upgrade. The trial's (`perms-check.sh`, in git history) used a
+stand-in role; the real one comes with campaign-manager's deployment.
 
 ## Moving off the first prototype's groups
 

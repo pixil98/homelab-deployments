@@ -14,9 +14,10 @@
 # The permission check only runs while authentik's custom permissions flag is
 # on (Admin > System > Settings > Flags). Blueprints can't set it; it was
 # turned on by hand. With it off, campaign-manager's account is close to an
-# admin for every non-superuser group. The trial's permissions check
-# (manifests/xwiki-trial, perms-check.sh) is how to see that it still holds,
-# after an authentik upgrade especially.
+# admin for every non-superuser group, so whether the check still holds needs
+# checking after every authentik upgrade. The XWiki trial's permissions check
+# did that for a stand-in role (perms-check.sh, in git history); a Job for the
+# real one comes with campaign-manager's deployment.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -102,6 +103,12 @@ stringData:
           groups:
             - !KeyOf group_service
 
+      # The XWiki trial's stand-in for the check below, bound to the same
+      # endpoints. authentik refuses a check whose endpoints another holds,
+      # so it goes first; the trial's blueprint no longer makes it.
+      - model: authentik_rbac.permissioncheck
+        identifiers: { name: xwtrial-cm limits }
+        state: absent
       # campaign-manager's limits, past what authentik's permissions can say.
       # Applies only to holders of its role; anyone else keeps authentik's
       # decision. Each endpoint can have only one check, so anything else

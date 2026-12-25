@@ -21,7 +21,7 @@ Teardown).
 | The token gateway ([pixil98/token-gateway](https://github.com/pixil98/token-gateway)), a sidecar in XWiki's pod, and its Service `xwiki-gateway` | `xwiki_deployment.yaml`, `xwiki_service.yaml` |
 | The machine-to-machine checks | `m2m_check_job.yaml`, `m2m-lib.sh`, `m2m-check.sh`, `m2m-unprepared.sh` |
 | The account check | `account_check_job.yaml`, `account-check.sh` |
-| The permissions check: a stand-in campaign-manager's role, initial permissions and permission check, and the Job that tries them | `perms_blueprint.yaml`, `perms_check_job.yaml`, `perms-check.sh` |
+| The permissions check: a stand-in campaign-manager's role, initial permissions and permission check, and the Job that tries them. The check and the Job are gone; see below | `perms_blueprint.yaml` |
 
 Nothing is configured in XWiki's admin UI. The superadmin account exists only
 so the bootstrap Job can grant the first rights. Production needs a different
@@ -154,6 +154,13 @@ campaign page. Each of those must be refused. Read the result with
 `kubectl -n xwiki-trial logs job/xwiki-account-check`.
 
 ## Permissions check
+
+The permission check and the Job that tried it were removed when
+campaign-manager's real blueprint (`manifests/authentik/campaign_manager.yaml`)
+took over its endpoints: authentik binds each endpoint to one check. The real
+blueprint deletes the trial's check before adding its own. Both files are in
+git history at cb7ddec. The stand-in role, users and groups are still in
+`perms_blueprint.yaml` until teardown.
 
 Can campaign-manager manage the members of only the groups it creates, and
 nothing past them? `perms_blueprint.yaml` sets up a stand-in, the service

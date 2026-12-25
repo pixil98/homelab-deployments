@@ -11,7 +11,6 @@ resources:
   - bootstrap_job.yaml
   - m2m_check_job.yaml
   - account_check_job.yaml
-  - perms_check_job.yaml
   - authentik_blueprint.yaml
   - perms_blueprint.yaml
 # Hashed names, so a change to any of these rolls whatever mounts it.
@@ -33,10 +32,3 @@ configMapGenerator:
       - m2m-check.sh
       - m2m-unprepared.sh
       - account-check.sh
-  # Its own ConfigMap, so changing the permissions check doesn't rerun the
-  # other Jobs.
-  - name: xwiki-perms-jobs
-    namespace: xwiki-trial
-    files:
-      - m2m-lib.sh
-      - perms-check.sh

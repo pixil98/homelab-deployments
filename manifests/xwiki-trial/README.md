@@ -15,9 +15,10 @@ Teardown).
 | The OIDC authenticator plugin, added as jars by an init container | `fetch-oidc.sh`, `oidc-pom.xml` |
 | XWiki's config, built from the image's own files plus our keys | `prepare.sh`, `xwiki.properties`, `xwiki.cfg` |
 | authentik: test groups, the wiki provider, a machine-to-machine provider, and ugre's service account issuer as a source | `authentik_blueprint.yaml` |
-| A generated superadmin password, kept only in the cluster | `superadmin_job.yaml`, `generate-superadmin.sh` |
-| Bootstrap: test groups in XWiki, and admin rights for the service group | `bootstrap_job.yaml`, `bootstrap.sh` |
+| Generated passwords, kept only in the cluster: the superadmin's and the account check's two accounts | `passwords_job.yaml`, `generate-passwords.sh` |
+| Bootstrap: test groups and accounts in XWiki, and admin rights for the service group | `bootstrap_job.yaml`, `bootstrap.sh` |
 | The machine-to-machine checks | `m2m_check_job.yaml`, `m2m-lib.sh`, `m2m-check.sh`, `m2m-unprepared.sh` |
+| The account check | `account_check_job.yaml`, `account-check.sh` |
 
 Nothing is configured in XWiki's admin UI. The superadmin account exists only
 so the bootstrap Job can grant the first rights. Production needs a different
@@ -86,6 +87,25 @@ for name in ["m2m-client@xwiki-trial", "m2m-unprepared@xwiki-trial"]:
 - **After the first cleanup past that expiry:** `m2m-unprepared@xwiki-trial`
   is gone. `m2m-client@xwiki-trial` is still there and still in
   `xwtrial-service`.
+
+## Account check
+
+Until authentik can issue access tokens XWiki accepts, campaign-manager will
+call XWiki with a password for its own XWiki account. The
+`xwiki-account-check` Job checks that this works, and that an ordinary
+account can't make the same calls. Bootstrap makes two local accounts, with
+passwords from `passwords_job.yaml`:
+
+| Account | Stands in for | Rights |
+|---|---|---|
+| `TrialService` | campaign-manager's account | XWiki admin, through `xwtrial-service` |
+| `TrialPlain` | an ordinary person | only what every logged-in user gets, through `XWikiAllGroup` |
+
+`TrialService` makes a campaign space `TrialC2` with its rights and group
+page, then deletes them. `TrialPlain` tries to give itself rights on
+`TrialC1`, add itself to `xwtrial-c1-write`, make a group page and delete a
+campaign page. Each of those must be refused. Read the result with
+`kubectl -n xwiki-trial logs job/xwiki-account-check`.
 
 ## Teardown
 

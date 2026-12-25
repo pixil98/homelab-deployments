@@ -32,6 +32,16 @@ spec:
                 secretKeyRef:
                   name: xwiki-superadmin-2
                   key: password
+            - name: SERVICE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xwiki-account-service
+                  key: password
+            - name: PLAIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xwiki-account-plain
+                  key: password
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

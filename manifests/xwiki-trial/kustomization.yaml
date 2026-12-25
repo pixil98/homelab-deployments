@@ -7,9 +7,10 @@ resources:
   - xwiki_deployment.yaml
   - xwiki_service.yaml
   - xwiki_ingress.yaml
-  - superadmin_job.yaml
+  - passwords_job.yaml
   - bootstrap_job.yaml
   - m2m_check_job.yaml
+  - account_check_job.yaml
   - authentik_blueprint.yaml
 # Hashed names, so a change to any of these rolls whatever mounts it.
 configMapGenerator:
@@ -24,8 +25,9 @@ configMapGenerator:
   - name: xwiki-jobs
     namespace: xwiki-trial
     files:
-      - generate-superadmin.sh
+      - generate-passwords.sh
       - bootstrap.sh
       - m2m-lib.sh
       - m2m-check.sh
       - m2m-unprepared.sh
+      - account-check.sh

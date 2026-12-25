@@ -17,34 +17,17 @@ stringData:
     metadata:
       name: Custom - Wiki provider
     entries:
-      # Its own copy of the groups scope rather than a !Find into
-      # mapper_provider.yaml, so neither blueprint depends on the other's apply
-      # order. Flat names only - DokuWiki's ACL rules name groups as plain
-      # strings, and the oauth plugin reads a list of them.
-      #
-      # The claim is "wiki_groups", not "groups", because authentik's stock
-      # profile mapping, which the wiki also requests, already emits a direct-only
-      # "groups", and claims from every granted scope are merged. Two mappings
-      # writing the same key would leave the winner down to processing order.
-      # DokuWiki is pointed at this key through the oauthgeneric json-grps
-      # setting, so the stock claim is simply ignored.
-      - model: authentik_providers_oauth2.scopemapping
-        id: scope_wiki_groups
-        identifiers: { name: "Wiki - groups" }
-        state: present
+      # The wiki_groups claim, and the campaigns group the app is gated on.
+      - model: authentik_blueprints.metaapplyblueprint
         attrs:
-          name: "Wiki - groups"
-          scope_name: groups
-          description: "Groups you belong to (the wiki grants access based on these)"
-          expression: |
-            # all_groups() walks ancestors; the base "mapper" group grants the handbook.
-            groups = [
-                g for g in request.user.all_groups().order_by("name")
-                if g.name == "mapper" or g.name.startswith("mapper-")
-            ]
-            return {
-                "wiki_groups": [g.name for g in groups],
-            }
+          identifiers:
+            name: Custom - Campaigns
+          required: true
+
+      # The first prototype's claim, from mapper-* group names.
+      - model: authentik_providers_oauth2.scopemapping
+        identifiers: { name: "Wiki - groups" }
+        state: absent
 
       - model: authentik_providers_oauth2.oauth2provider
         id: wiki_provider
@@ -81,7 +64,7 @@ stringData:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
             # DokuWiki reads groups from the userinfo endpoint, so this scope has
             # to be in its requested scopes as well as here.
-            - !KeyOf scope_wiki_groups
+            - !Find [authentik_providers_oauth2.scopemapping, [name, "Campaigns - wiki_groups"]]
 
       - model: authentik_core.application
         id: wiki_application
@@ -96,15 +79,15 @@ stringData:
           icon: icons/dokuwiki.svg
           policy_engine_mode: any
 
-      # Bound to the same base "mapper" group as the Mapper app: every campaign
-      # role group descends from it, so anyone in any campaign can log in. Which
-      # campaign sections they can actually read is decided by DokuWiki ACL
-      # rules on these same authentik group names.
+      # Bound to campaigns, like the Mapper app, so anyone in any campaign can
+      # log in. Which sections they can read is decided by DokuWiki's ACL
+      # rules on the wiki_groups names. The first prototype's binding, on the
+      # mapper group, goes when that group is deleted.
       - model: authentik_policies.policybinding
         id: binding_wiki
         identifiers:
           target: !KeyOf wiki_application
-          group: !Find [authentik_core.group, [name, mapper]]
+          group: !Find [authentik_core.group, [name, campaigns]]
           order: 0
         state: present
         attrs:

@@ -4,9 +4,11 @@ DokuWiki at `wiki.${cluster_domain}`. There is no database: pages, media,
 accounts, ACL rules and plugins are plain files on one volume
 (`dokuwiki-data`), backed up nightly by VolSync the same way as Mapper's.
 
-Access is driven by the same authentik groups as Mapper. authentik puts the
-user's group names in the `wiki_groups` claim, DokuWiki replaces the account's
-groups with that list, and ACL rules on each namespace decide who can read it.
+Access is driven by the same campaign data as Mapper. authentik puts group
+names built from the user's campaign permissions in the `wiki_groups` claim
+(`manifests/authentik/campaigns.yaml`), DokuWiki replaces the account's groups
+with that list, and ACL rules on each namespace decide who can read it.
+DokuWiki is a stopgap until XWiki replaces it (`DESIGN.md`).
 A campaign lives in its own namespace, so campaigns cannot see each other. One
 shared namespace, `handbook:`, is readable by every campaign.
 
@@ -31,12 +33,19 @@ over, and creates the empty user file on first start. Editing it or
 Nothing is readable unless a rule grants it (`* @ALL 0`). Each campaign gets
 rules on its own namespace only, and the base group carries the handbook:
 
-| authentik group         | ACL rule, as stored                              | Grants                              |
-|-------------------------|--------------------------------------------------|-------------------------------------|
-| `mapper`                | `handbook:* @mapper 1`, `start @mapper 1`        | read the handbook and landing page  |
-| `mapper-<slug>-mapper`  | `<slug>:* @mapper%2d<slug>%2dmapper 1`           | read the campaign                   |
-| `mapper-<slug>-officer` | `<slug>:* @mapper%2d<slug>%2dofficer 16`         | read, edit, create, upload, delete  |
-| `mapper-admin`          | `superuser` setting, no rule                     | everything, including the admin UI  |
+| `wiki_groups` name         | ACL rule, as stored                                   | Grants                              |
+|----------------------------|-------------------------------------------------------|-------------------------------------|
+| `campaigns`                | `handbook:* @campaigns 1`, `start @campaigns 1`       | read the handbook and landing page  |
+| `campaigns-admin`          | `handbook:* @campaigns%2dadmin 16`                    | look after the handbook             |
+| `campaigns-<id>-read`      | `<id>:* @campaigns%2d<id>%2dread 1`                   | read the campaign                   |
+| `campaigns-<id>-write`     | `<id>:* @campaigns%2d<id>%2dwrite 16`                 | read, edit, create, upload, delete  |
+| `campaigns-wiki-emergency` | `superuser` setting, no rule                          | everything, including the admin UI  |
+
+Nothing writes the per-campaign rules: the next campaign-manager sets rights
+in XWiki, not here. Until XWiki replaces DokuWiki, a campaign's rules go in
+through the ACL manager. The first prototype's rules, on `mapper` groups, are
+still in the live file, carried over like any rule git doesn't own; they grant
+nothing once those groups are deleted.
 
 DokuWiki stores group names in ACL rules URL-encoded, hyphens included, hence
 the `%2d`. The ACL manager and the API encode for you; only a rule written by
@@ -105,7 +114,7 @@ the ACL manager.
 
 ## Break-glass
 
-There is no local administrator. `mapper-admin` in authentik is the superuser,
+There is no local administrator. `campaigns-wiki-emergency` in authentik is the superuser,
 and if authentik is unreachable nobody can log in. The way in is then the files
 themselves: pages are plain text under `/storage/data/pages/<namespace>/`, and
 `kubectl -n wiki exec deploy/dokuwiki` reaches them. Settings are read-only

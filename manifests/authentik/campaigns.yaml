@@ -1,0 +1,115 @@
+# The campaign data every app reads: the fixed groups, and the two scope
+# mappings that turn campaign-manager's groups into token claims. DESIGN.md at
+# the root of this branch is the contract; this is its authentik half.
+#
+# campaign-manager makes each campaign's groups at run time, never in git:
+# `campaigns-<id>` under `campaigns`, and a role group per role under that. A
+# role group's attributes say which campaign it's for and which permissions
+# it grants. The mappings only copy those permissions, so neither knows what
+# a role is.
+#
+# Other blueprints that use these apply this one first.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-campaigns
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  campaigns.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - Campaigns
+    entries:
+      # Everyone in any campaign is under this, through their role group's
+      # campaign group, so it gates the apps. It never has members of its own.
+      - model: authentik_core.group
+        id: group_campaigns
+        identifiers: { name: campaigns }
+        state: present
+        attrs:
+          name: campaigns
+      # Global admins. Changed by hand in authentik, never by campaign-manager,
+      # whose permission check keeps it out of this group and its members.
+      # Members of child groups count, as with any authentik group.
+      - model: authentik_core.group
+        identifiers: { name: campaigns-admin }
+        state: present
+        attrs:
+          name: campaigns-admin
+          parents: [ !KeyOf group_campaigns ]
+          attributes:
+            campaign_admin: true
+      # Wiki-wide admin, for emergencies: normally empty. An admin adds
+      # themselves by hand, and authentik's event log records it.
+      - model: authentik_core.group
+        identifiers: { name: campaigns-wiki-emergency }
+        state: present
+        attrs:
+          name: campaigns-wiki-emergency
+
+      # {"campaigns": {"<id>": ["read", "write"]}, "campaign_admin": false}
+      # Every app treats a missing claim as no access: authentik leaves a
+      # mapping's claims out when it fails, and issues the token anyway.
+      - model: authentik_providers_oauth2.scopemapping
+        identifiers: { name: "Campaigns - campaigns" }
+        state: present
+        attrs:
+          name: "Campaigns - campaigns"
+          scope_name: campaigns
+          description: "Your campaigns, and what you can do in each"
+          expression: |
+            TAG = "campaign_manager"
+            ROLE_KIND = "role"
+
+            campaigns = {}
+            admin = False
+            # all_groups() includes the groups above the user's own.
+            for group in request.user.all_groups():
+                attributes = group.attributes or {}
+                if attributes.get("campaign_admin") is True:
+                    admin = True
+                record = attributes.get(TAG) or {}
+                if record.get("kind") != ROLE_KIND or not record.get("campaign"):
+                    continue
+                permissions = record.get("permissions") or []
+                if permissions:
+                    campaigns.setdefault(record["campaign"], set()).update(permissions)
+            return {
+                "campaigns": {c: sorted(p) for c, p in campaigns.items()},
+                "campaign_admin": admin,
+            }
+
+      # {"wiki_groups": ["campaigns", "campaigns-<id>-read", ...]}: flat names,
+      # the shape wikis match group rights on, built from the permissions.
+      # Named wiki_groups, not groups, because authentik's stock profile
+      # mapping already writes a groups claim. Wikis add and remove their own
+      # group memberships to match it, so only names starting with campaigns
+      # are ever in it.
+      - model: authentik_providers_oauth2.scopemapping
+        identifiers: { name: "Campaigns - wiki_groups" }
+        state: present
+        attrs:
+          name: "Campaigns - wiki_groups"
+          scope_name: wiki_groups
+          description: "Your campaign groups in the wiki"
+          expression: |
+            TAG = "campaign_manager"
+            ROLE_KIND = "role"
+            FIXED_GROUPS = {"campaigns", "campaigns-admin", "campaigns-wiki-emergency"}
+            WIKI_PERMISSIONS = {"read", "write"}
+
+            names = set()
+            for group in request.user.all_groups():
+                if group.name in FIXED_GROUPS:
+                    names.add(group.name)
+                record = (group.attributes or {}).get(TAG) or {}
+                if record.get("kind") != ROLE_KIND or not record.get("campaign"):
+                    continue
+                for permission in record.get("permissions") or []:
+                    if permission in WIKI_PERMISSIONS:
+                        names.add("campaigns-" + record["campaign"] + "-" + permission)
+            return {"wiki_groups": sorted(names)}

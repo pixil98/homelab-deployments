@@ -24,7 +24,9 @@ stringData:
     // the rules entirely.
     $conf['useacl'] = 1;
     $conf['authtype'] = 'oauth';
-    $conf['superuser'] = '@mapper-admin';
+    // Wiki-wide admin is for emergencies only: an admin adds themselves to
+    // this group in authentik, and removes themselves after (DESIGN.md).
+    $conf['superuser'] = '@campaigns-wiki-emergency';
 
     // No API: the first campaign-manager, its only user, is gone, and the
     // next one talks to XWiki.
@@ -78,7 +80,7 @@ stringData:
     $conf['plugin']['oauthgeneric']['authmethod'] = 1;
     // offline_access is what makes authentik issue a refresh token, which the
     // plugin uses to fetch the groups again once the access token runs out.
-    $conf['plugin']['oauthgeneric']['scopes'] = array('openid', 'profile', 'email', 'groups', 'offline_access');
+    $conf['plugin']['oauthgeneric']['scopes'] = array('openid', 'profile', 'email', 'wiki_groups', 'offline_access');
     $conf['plugin']['oauthgeneric']['needs-state'] = 1;
     $conf['plugin']['oauthgeneric']['json-user'] = 'preferred_username';
     $conf['plugin']['oauthgeneric']['json-name'] = 'name';

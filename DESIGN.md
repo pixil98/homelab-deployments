@@ -160,7 +160,7 @@ anyway. Every app has to treat a missing claim as no access.
 |---|---|---|---|---|
 | Remove from campaign | Takes them out of the role group | next request | within the re-check interval | within 5 min, once mapper refreshes tokens |
 | Change role | Removes them from the old role group, then adds them to the new one | next request | within the re-check interval | within 5 min |
-| Ban | Deactivates the account, then deletes all of its access and refresh tokens | next request | at the next re-check, when the refresh fails | within 5 min |
+| Ban | Deactivates the account. Authentik then deletes its sessions and its access, refresh and device tokens itself | next request | at the next re-check, when the refresh fails | within 5 min |
 
 When changing a role, CM removes before it adds. If the add fails, the person
 is left with no access rather than too much, and CM reports the failure.
@@ -213,8 +213,9 @@ It runs at startup and every minute.
 CM's service user gets one role, `campaign-manager`, with:
 
 - **Global permissions:** create groups, view groups and users, and change
-  users (to ban people). Later: view and delete access and refresh tokens,
-  and create, view and delete invitations, once invitations are designed.
+  users (to ban people). Banning needs nothing more: when a user is
+  deactivated, Authentik deletes their sessions and tokens itself. Later:
+  create, view and delete invitations, once invitations are designed.
 - **Initial permissions** on the role: when CM creates a group through the
   API, Authentik gives the role view, change, delete, and add and remove
   members on that group alone. So CM never holds member permissions on a
@@ -230,7 +231,8 @@ CM's service user gets one role, `campaign-manager`, with:
     with only a name, a parent and attributes
   - change only its own groups' names and attributes, and only with PATCH
   - change only `is_active` on users, and only for people: never service
-    accounts, superusers or members of `campaigns-admin`
+    accounts, superusers, or members of `campaigns-admin` or
+    `campaigns-wiki-emergency`
 
 The trial checked all of this on 2026-12-25 with a stand-in for CM (see the
 trial results): without the check every escalation worked, and with it each
@@ -408,7 +410,12 @@ ugre runs Authentik 2026.11.1.
 - A token refresh runs the scope mappings again.
 - The access token is a signed JWT that carries the claims.
 - A failing mapping leaves its claim out of the token.
-- A user's tokens can be listed and deleted through the API.
+- Deactivating a user deletes their sessions and their access, refresh and
+  device tokens (signal handlers in `authentik/core/signals.py` and
+  `authentik/providers/oauth2/signals.py`).
+- The token APIs only ever show the caller its own tokens, unless it's a
+  superuser, so CM couldn't delete someone's tokens itself even with the
+  permissions. Deactivation is the only way it bans.
 - An OAuth source holding a Kubernetes service account issuer's JWKS works as
   a federation source for `client_credentials`. Authentik checks only the
   assertion's signature and expiry; an expression policy on the application

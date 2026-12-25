@@ -16,66 +16,22 @@ stringData:
     metadata:
       name: Custom - Mapper provider
     entries:
-      # Base group: parent of every Mapper role/campaign group. The app binding
-      # targets this one, so any descendant grants access (authentik counts
-      # child-group members as members of the parent). Per-campaign role groups
-      # are made by campaign-manager, not in git, and parent to this.
-      - model: authentik_core.group
-        id: group_mapper
-        identifiers: { name: mapper }
-        state: present
+      # The campaigns claim, and the campaigns group the app is gated on.
+      - model: authentik_blueprints.metaapplyblueprint
         attrs:
-          name: mapper
+          identifiers:
+            name: Custom - Campaigns
+          required: true
 
-      # Cluster-wide Mapper super-admin (no campaign slug).
-      - model: authentik_core.group
-        id: group_mapper_admin
-        identifiers: { name: mapper-admin }
-        state: present
-        attrs:
-          name: mapper-admin
-          parents: [ !KeyOf group_mapper ]
-          # No campaign slug: marks a cluster-wide admin in the claim.
-          attributes:
-            role: admin
-
-      # authentik's default "profile" mapping happens to include groups, but
-      # Mapper's entire access control depends on that claim, so it gets an
-      # explicit scope rather than riding on a default that could change.
-      #
-      # Two shapes of the same fact: "campaigns" from group attributes is the
-      # record, "groups" is the flat list the wiki matches on. Mapper currently reads
-      # campaign and role from the names in "groups" (see mapper_server_env.yaml).
+      # The first prototype's groups claim, from mapper-* group names. Mapper
+      # reads the campaigns claim instead (DESIGN.md). The mapper and
+      # mapper-admin groups are left in authentik, no longer managed here, so
+      # nobody's admin membership is lost before it's moved to
+      # campaigns-admin by hand. Until then the app's old binding on mapper
+      # still lets their members in; deleting the mapper group deletes it.
       - model: authentik_providers_oauth2.scopemapping
-        id: scope_mapper_groups
         identifiers: { name: "Mapper - groups" }
-        state: present
-        attrs:
-          name: "Mapper - groups"
-          scope_name: groups
-          description: "Groups you belong to (Mapper grants access based on these)"
-          expression: |
-            # all_groups() walks ancestors; the filter bounds token size. See README.
-            groups = [
-                g for g in request.user.all_groups().order_by("name")
-                if g.name == "mapper" or g.name.startswith("mapper-")
-            ]
-
-            campaigns = {}
-            is_admin = False
-            for group in groups:
-                attrs = group.attributes or {}
-                slug, role = attrs.get("campaign"), attrs.get("role")
-                if role == "admin" and not slug:
-                    is_admin = True
-                elif slug and role:
-                    campaigns.setdefault(slug, set()).add(role)
-
-            return {
-                "groups": [g.name for g in groups],
-                "campaigns": {s: sorted(r) for s, r in campaigns.items()},
-                "mapper_admin": is_admin,
-            }
+        state: absent
 
       - model: authentik_providers_oauth2.oauth2provider
         id: mapper_provider
@@ -87,9 +43,8 @@ stringData:
           # authentik's grant_types field defaults to an empty list, and the
           # authorize endpoint rejects every request whose grant type is not
           # listed with "invalid_request", so it has to be set explicitly.
-          # refresh_token is listed so the refresh grant works if the
-          # offline_access scope is ever added to property_mappings; authentik
-          # only issues refresh tokens when that scope is granted.
+          # authentik only issues refresh tokens when offline_access is
+          # granted, so Mapper has to ask for it.
           grant_types:
             - authorization_code
             - refresh_token
@@ -106,6 +61,10 @@ stringData:
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, auth.${vals_info_cluster_domain}]]
           sub_mode: hashed_user_id
           include_claims_in_id_token: true
+          # Short-lived, so taking someone out of a campaign reaches Mapper
+          # within 5 minutes once it refreshes its tokens: each refresh runs
+          # the mappings again.
+          access_token_validity: minutes=5
           redirect_uris:
             - matching_mode: strict
               url: https://${vals_info_cluster_domain}/api/login/callback
@@ -113,7 +72,8 @@ stringData:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
-            - !KeyOf scope_mapper_groups
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+            - !Find [authentik_providers_oauth2.scopemapping, [name, "Campaigns - campaigns"]]
 
       - model: authentik_core.application
         id: mapper_application
@@ -125,21 +85,20 @@ stringData:
           provider: !KeyOf mapper_provider
           meta_launch_url: https://${vals_info_cluster_domain}/
           meta_description: Social mapping for organizing campaigns
-          # "any" so holding either campaign group is enough to pass the
-          # bindings below. Without bindings authentik would let every user
-          # reach the app and leave Mapper to reject them.
+          # Without a binding authentik would let every user reach the app
+          # and leave Mapper to reject them.
           policy_engine_mode: any
 
-      # One binding on the base group gates the app; every role/campaign group
-      # descends from it. The deployed Mapper build does no group checking, so
-      # this binding is the ONLY access control — not defence in depth. Both
-      # login sources self-enroll, so it is what stands between any Google or
+      # One binding on campaigns gates the app: everyone in a campaign is under
+      # it. The deployed Mapper build checks no groups, so until its new
+      # branch reads the campaigns claim, this binding is the ONLY access
+      # control, and anyone who passes it sees every campaign. Both login
+      # sources self-enroll, so it is what stands between any Google or
       # Discord account and every campaign's data. Do not relax it.
       - model: authentik_policies.policybinding
-        id: binding_mapper
         identifiers:
           target: !KeyOf mapper_application
-          group: !KeyOf group_mapper
+          group: !Find [authentik_core.group, [name, campaigns]]
           order: 0
         state: present
         attrs:

@@ -1,0 +1,314 @@
+# campaign-manager's two sides in authentik (DESIGN.md at the root of this
+# branch):
+#
+# - Its own account. A Kubernetes service account, campaign-manager in the
+#   campaign-manager namespace, swaps its token for an authentik API token
+#   through the campaign-manager-api provider. Its role can create groups,
+#   and manage the members of only the groups it created. A permission check
+#   stops it reaching past them: the XWiki trial showed that without one it
+#   could get into any group that isn't a superuser group.
+# - People's logins. mpr, its command line, logs people in through the
+#   campaign-manager provider with the device code grant, and campaign-manager
+#   asks authentik's userinfo endpoint about each request's token.
+#
+# The permission check only runs while authentik's custom permissions flag is
+# on (Admin > System > Settings > Flags). Blueprints can't set it; it was
+# turned on by hand. With it off, campaign-manager's account is close to an
+# admin for every non-superuser group. The trial's permissions check
+# (manifests/xwiki-trial, perms-check.sh) is how to see that it still holds,
+# after an authentik upgrade especially.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-campaign-manager
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  campaign-manager.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - Campaign manager
+    entries:
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Custom - Campaigns
+          required: true
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Custom - Kubernetes source
+          required: true
+
+      # Global permissions: create groups, find groups and people, and change
+      # users, which the permission check narrows to banning people. Banning
+      # sets is_active false, and authentik then deletes the person's
+      # sessions and tokens itself.
+      - model: authentik_rbac.role
+        id: role
+        identifiers: { name: campaign-manager }
+        state: present
+        attrs:
+          name: campaign-manager
+          permissions:
+            - authentik_core.add_group
+            - authentik_core.view_group
+            - authentik_core.view_user
+            - authentik_core.change_user
+      # When campaign-manager creates a group through the API, authentik gives
+      # its role these permissions on that group alone.
+      - model: authentik_rbac.initialpermissions
+        identifiers: { name: campaign-manager groups }
+        state: present
+        attrs:
+          name: campaign-manager groups
+          role: !KeyOf role
+          permissions:
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, view_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, change_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, delete_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, add_user_to_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, remove_user_from_group]]
+      - model: authentik_core.group
+        id: group_service
+        identifiers: { name: campaign-manager-service }
+        state: present
+        attrs:
+          name: campaign-manager-service
+          roles: [ !KeyOf role ]
+
+      # Made here before campaign-manager's first token swap. Left to the
+      # swap, authentik would give the user an expiry and delete it, with its
+      # group, at the next cleanup unless another swap came first. A swap
+      # that finds this user only updates it. It finds it only as a generated
+      # service account under the username the Kubernetes source's mapping
+      # gives it, and the other fields match what the swap writes.
+      - model: authentik_core.user
+        identifiers: { username: campaign-manager@campaign-manager }
+        state: present
+        attrs:
+          username: campaign-manager@campaign-manager
+          name: Kubernetes service account campaign-manager/campaign-manager
+          type: service_account
+          path: goauthentik.io/sources/ugre-kubernetes
+          is_active: true
+          attributes:
+            goauthentik.io/user/generated: true
+            kubernetes_subject: system:serviceaccount:campaign-manager:campaign-manager
+            kubernetes_namespace: campaign-manager
+          groups:
+            - !KeyOf group_service
+
+      # campaign-manager's limits, past what authentik's permissions can say.
+      # Applies only to holders of its role; anyone else keeps authentik's
+      # decision. Each endpoint can have only one check, so anything else
+      # that needs one on these endpoints has to go in here.
+      - model: authentik_rbac.permissioncheck
+        identifiers: { name: campaign-manager limits }
+        state: present
+        attrs:
+          name: campaign-manager limits
+          endpoints:
+            - core/groups:create
+            - core/groups:update
+            - core/groups:partial_update
+            - core/users:update
+            - core/users:partial_update
+          expression: |
+            from authentik.core.models import Group
+
+            ROLE = "campaign-manager"
+            BASE_GROUP = "campaigns"
+            # Nobody in these may be banned by campaign-manager.
+            PROTECTED_GROUPS = {"campaigns-admin", "campaigns-wiki-emergency"}
+            TAG = "campaign_manager"
+            CAMPAIGN_KIND = "campaign"
+            GROUP_CREATE_FIELDS = {"name", "parents", "attributes"}
+            GROUP_CHANGE_FIELDS = {"name", "attributes"}
+            USER_CHANGE_FIELDS = {"is_active"}
+            # People campaign-manager may ban; never service accounts.
+            BANNABLE_TYPES = {"internal", "external"}
+
+
+            def is_campaign_manager(user):
+                return user.is_authenticated and user.all_roles().filter(name=ROLE).exists()
+
+
+            def only(fields, allowed):
+                extra = set(fields) - allowed
+                if extra:
+                    raise PermissionDenied("campaign-manager may not set " + ", ".join(sorted(extra)))
+
+
+            # campaigns, or a campaign group campaign-manager made: the
+            # initial permissions gave it change_group on its own groups only.
+            def allowed_parent(user, pk):
+                group = Group.objects.filter(pk=pk).first()
+                if group is None:
+                    return False
+                if group.name == BASE_GROUP:
+                    return True
+                tag = (group.attributes or {}).get(TAG) or {}
+                return tag.get("kind") == CAMPAIGN_KIND and user.has_perm(
+                    "authentik_core.change_group", group
+                )
+
+
+            def has_permission(request):
+                if not is_campaign_manager(request.user):
+                    return True
+                data = request.data
+                if not hasattr(data, "keys"):
+                    raise PermissionDenied("expected a JSON object")
+                if endpoint == "core/groups:create":
+                    only(data.keys(), GROUP_CREATE_FIELDS)
+                    parents = data.get("parents") or []
+                    if len(parents) != 1 or not allowed_parent(request.user, parents[0]):
+                        raise PermissionDenied(
+                            "campaign-manager's groups go under campaigns or one of its campaign groups"
+                        )
+                    return True
+                if endpoint == "core/groups:partial_update":
+                    only(data.keys(), GROUP_CHANGE_FIELDS)
+                    return True
+                if endpoint == "core/users:partial_update":
+                    only(data.keys(), USER_CHANGE_FIELDS)
+                    return True
+                # PUT replaces fields the request leaves out, children among them.
+                raise PermissionDenied("campaign-manager changes objects with PATCH")
+
+
+            def has_object_permission(request, obj):
+                if not is_campaign_manager(request.user):
+                    return True
+                if endpoint != "core/users:partial_update":
+                    return True
+                if (
+                    obj.type not in BANNABLE_TYPES
+                    or obj.is_superuser
+                    or obj.all_groups().filter(name__in=PROTECTED_GROUPS).exists()
+                ):
+                    raise PermissionDenied("campaign-manager may not change this account")
+                return True
+
+      # campaign-manager's own access to authentik's API: client_credentials
+      # with its Kubernetes service account token as the client assertion.
+      # Confidential, with a client secret authentik generates and nobody
+      # knows, so only a federated assertion can get a token.
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider_api
+        identifiers: { name: campaign-manager-api }
+        state: present
+        attrs:
+          name: campaign-manager-api
+          client_type: confidential
+          client_id: campaign-manager-api
+          grant_types:
+            - client_credentials
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, auth.${vals_info_cluster_domain}]]
+          access_token_validity: minutes=5
+          redirect_uris: []
+          jwt_federation_sources:
+            - !Find [authentik_sources_oauth.oauthsource, [slug, ugre-kubernetes]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "goauthentik.io/api"]]
+      - model: authentik_core.application
+        id: application_api
+        identifiers: { slug: campaign-manager-api }
+        state: present
+        attrs:
+          name: Campaign manager (authentik API)
+          slug: campaign-manager-api
+          provider: !KeyOf provider_api
+          meta_launch_url: blank://blank
+          policy_engine_mode: all
+      # authentik checks an assertion's signature and expiry, but not who it
+      # is for or from. This pins both: only campaign-manager's service
+      # account token, minted for the ugre-authentik audience.
+      - model: authentik_policies_expression.expressionpolicy
+        id: policy_api_caller
+        identifiers: { name: campaign-manager-api-caller }
+        state: present
+        attrs:
+          name: campaign-manager-api-caller
+          expression: |
+            jwt = request.context.get("oauth_jwt") or {}
+            audience = jwt.get("aud") or []
+            if isinstance(audience, str):
+                audience = [audience]
+            return (
+                jwt.get("iss") == "https://192.168.1.50:6443"
+                and jwt.get("sub") == "system:serviceaccount:campaign-manager:campaign-manager"
+                and "ugre-authentik" in audience
+            )
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application_api
+          policy: !KeyOf policy_api_caller
+          order: 0
+        state: present
+        attrs:
+          enabled: true
+
+      # People's logins, through mpr. Public: mpr runs on people's own
+      # machines and can't keep a secret.
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider_people
+        identifiers: { name: campaign-manager }
+        state: present
+        attrs:
+          name: campaign-manager
+          client_type: public
+          client_id: campaign-manager
+          grant_types:
+            - urn:ietf:params:oauth:grant-type:device_code
+            - refresh_token
+          # Required even though the device code grant never redirects.
+          redirect_uris: []
+          authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, auth.${vals_info_cluster_domain}]]
+          sub_mode: hashed_user_id
+          # campaign-manager reads claims from the userinfo endpoint on every
+          # request, so a change applies at once.
+          include_claims_in_id_token: false
+          access_token_validity: minutes=5
+          # How long a device login waits for the person in their browser.
+          access_code_validity: minutes=10
+          # How long mpr stays logged in without being used.
+          refresh_token_validity: days=30
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+            - !Find [authentik_providers_oauth2.scopemapping, [name, "Campaigns - campaigns"]]
+      - model: authentik_core.application
+        id: application_people
+        identifiers: { slug: campaign-manager }
+        state: present
+        attrs:
+          name: Campaign manager
+          slug: campaign-manager
+          provider: !KeyOf provider_people
+          # An API, not something to open.
+          meta_launch_url: blank://blank
+          policy_engine_mode: any
+      # Anyone in a campaign may log in. What they can do is campaign-manager's
+      # decision, from their permissions in each campaign.
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application_people
+          group: !Find [authentik_core.group, [name, campaigns]]
+          order: 0
+        state: present
+        attrs:
+          enabled: true

@@ -4,6 +4,9 @@ resources:
   - discord_source.yaml
   - google_source.yaml
   - login_sources.yaml
+  - campaigns.yaml
+  - kubernetes_source.yaml
+  - campaign_manager.yaml
   - mapper_provider.yaml
   - wiki_provider.yaml
   - wiki_icon.yaml

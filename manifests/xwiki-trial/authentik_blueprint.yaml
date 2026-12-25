@@ -16,6 +16,13 @@ stringData:
     metadata:
       name: Custom - XWiki trial
     entries:
+      # The Kubernetes source the machine-to-machine provider trusts.
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Custom - Kubernetes source
+          required: true
+
       # Test groups. Members of any of them may log in to the trial wiki.
       - model: authentik_core.group
         id: group_base
@@ -104,56 +111,12 @@ stringData:
                 ),
             }
 
-      # ugre's Kubernetes service account issuer, as a source authentik trusts
-      # for client_credentials assertions. Its public keys are copied in from
-      # the API server's /openid/v1/jwks, since authentik can't fetch them
-      # from the API server anonymously. Rotating the cluster's service
-      # account signing key means updating them here. No flows: nobody logs
-      # in through this source.
+      # The Kubernetes source, which this trial first defined, now lives in
+      # manifests/authentik/kubernetes_source.yaml. Its property mapping is a
+      # new object there, under a new name, so this deletes the old one.
       - model: authentik_sources_oauth.oauthsourcepropertymapping
-        id: mapping_kubernetes_subject
         identifiers: { name: "XWiki trial - Kubernetes subject" }
-        state: present
-        attrs:
-          name: "XWiki trial - Kubernetes subject"
-          # One user per service account, whichever provider it gets a token
-          # from: authentik's default username starts with the provider name.
-          # "@" can't appear in a Kubernetes name, so no two service accounts
-          # map to the same username.
-          expression: |
-            kubernetes = info.get("kubernetes.io") or {}
-            namespace = kubernetes.get("namespace")
-            account = (kubernetes.get("serviceaccount") or {}).get("name")
-            properties = {
-                "attributes": {
-                    "kubernetes_subject": info.get("sub"),
-                    "kubernetes_namespace": namespace,
-                },
-            }
-            if namespace and account:
-                properties["username"] = account + "@" + namespace
-                properties["name"] = "Kubernetes service account " + namespace + "/" + account
-            return properties
-      - model: authentik_sources_oauth.oauthsource
-        id: source_kubernetes
-        identifiers: { slug: ugre-kubernetes }
-        state: present
-        attrs:
-          name: ugre Kubernetes service accounts
-          slug: ugre-kubernetes
-          enabled: true
-          provider_type: openidconnect
-          consumer_key: ugre-kubernetes
-          # The serializer wants these, but they're never used: nobody logs
-          # in through this source. PKCE stands in for the client secret it
-          # would otherwise ask for.
-          authorization_url: null
-          access_token_url: null
-          profile_url: null
-          pkce: S256
-          oidc_jwks: {"keys": [{"use": "sig", "kty": "RSA", "kid": "bOvz6WhnDPG004T5evorE7fJZj2SefnO67vB1B9MQOE", "alg": "RS256", "n": "2838skYzbr9tMunEpFy7Y01LA00_PUjGZk4Gc4MjE78xi_yBLcRe5lbMKcAJXe9kL91GW67YPuwLbpcfDw-xRkZNj6n0obKiXMm0kLDu4FmQ839ML9Rt5ANe05be5AKSXOvWmine_AvOmbqQ34GA653ve0s8bZbtQzpFvZI9gHGOnWWdWo3_FcfXhbqVo9q-YLC0nOS4fMa7GvAH9mKsRhi48Y3pgI1zpgQ_wjsu4H6W2diLPobdLqdabCiHiIuphW2_KvNwdatrWrlk1HsrlKwwJTGnYeqXepDOTmiYzVgwVo-tmnxBDwvsxdByF0yCrx3J6QThi3gwDAPjGKR2ACxQ5z1-5KJeEMHGXbGCp1xlV823Bds5orqD6C3iUY27YqXfX1KMAtvIjq78wuWLhdYrt9LsiQbPz40N7l7LRlx8qmktoamEKSz3z8ycak6ajyZZN1QYXRzCvrMv9ZygrxK2i62w2clrKhFtgkMYe_cmwVJcq_U4Sno13d1pkLfaEXAPpyV8OBMydLI-P-n-3xsx2eqKQgk0NtckqkdusFbapxg1mOyWYkBIHZWl1SHhPrLi45GRi2VnWdSvel2ngJZOn52LgqbPWfUR17L9T5OkJ8umD2S3Gej9m2EFytrEbDqvedTwk9fePls7cd64kQFU665ma2YedLIkDdYj948", "e": "AQAB"}]}
-          user_property_mappings:
-            - !KeyOf mapping_kubernetes_subject
+        state: absent
 
       # The wiki's login. Public: XWiki uses PKCE and holds no secret.
       - model: authentik_providers_oauth2.oauth2provider
@@ -226,7 +189,7 @@ stringData:
           access_token_validity: minutes=5
           redirect_uris: []
           jwt_federation_sources:
-            - !KeyOf source_kubernetes
+            - !Find [authentik_sources_oauth.oauthsource, [slug, ugre-kubernetes]]
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "goauthentik.io/api"]]

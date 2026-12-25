@@ -9,16 +9,19 @@
 # none 0, read 1, edit 2, create 4, upload 8, delete 16
 #
 # Group names are stored URL-encoded, hyphens included: a rule for
-# mapper-epic-officer is written @mapper%2depic%2dofficer. The ACL manager and
-# the plugin.acl.addAcl API encode for you; only hand-written rules need it.
+# campaigns-admin is written @campaigns%2dadmin. The ACL manager encodes for
+# you; only hand-written rules need it.
 #
 # Nobody can read anything unless a rule grants it. With this as the default, a
 # page in another campaign answers "permission denied" exactly like a page in a
 # namespace that does not exist, so guessing slugs reveals nothing.
 *               @ALL       0
 # The landing page and the shared handbook, for everyone who can log in.
-start           @mapper    1
-handbook:*      @mapper    1
+start           @campaigns    1
+handbook:*      @campaigns    1
+# Admins look after the handbook. Wiki-wide admin is only for the emergency
+# group (dokuwiki_config.yaml).
+handbook:*      @campaigns%2dadmin    16
 # DokuWiki's markup reference, which the editor links to. The image refreshes
 # this page on every start.
-wiki:syntax     @mapper    1
+wiki:syntax     @campaigns    1

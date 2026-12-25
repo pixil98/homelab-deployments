@@ -126,3 +126,95 @@ stringData:
           type: service_account
           path: xwiki-trial
           is_active: true
+
+      # campaign-manager's limits, past what authentik's permissions can say.
+      # Runs only while authentik's custom permissions flag is on (System >
+      # Settings > Flags, turned on by hand; blueprints can't set it), and only
+      # for holders of the xwtrial-cm role: for anyone else it keeps
+      # authentik's decision. Each endpoint can have only one check.
+      - model: authentik_rbac.permissioncheck
+        identifiers: { name: xwtrial-cm limits }
+        state: present
+        attrs:
+          name: xwtrial-cm limits
+          endpoints:
+            - core/groups:create
+            - core/groups:update
+            - core/groups:partial_update
+            - core/users:update
+            - core/users:partial_update
+          expression: |
+            from authentik.core.models import Group
+
+            ROLE = "xwtrial-cm"
+            BASE_GROUP = "xwtrial-perms-base"
+            PROTECTED_GROUP = "xwtrial-perms-privileged"
+            TAG = "campaign_manager"
+            CAMPAIGN_KIND = "campaign"
+            GROUP_CREATE_FIELDS = {"name", "parents", "attributes"}
+            GROUP_CHANGE_FIELDS = {"name", "attributes"}
+            USER_CHANGE_FIELDS = {"is_active"}
+            # People campaign-manager may ban; never service accounts.
+            BANNABLE_TYPES = {"internal", "external"}
+
+
+            def is_campaign_manager(user):
+                return user.is_authenticated and user.all_roles().filter(name=ROLE).exists()
+
+
+            def only(fields, allowed):
+                extra = set(fields) - allowed
+                if extra:
+                    raise PermissionDenied("campaign-manager may not set " + ", ".join(sorted(extra)))
+
+
+            # The base group, or a campaign group campaign-manager made: the
+            # initial permissions gave it change_group on its own groups only.
+            def allowed_parent(user, pk):
+                group = Group.objects.filter(pk=pk).first()
+                if group is None:
+                    return False
+                if group.name == BASE_GROUP:
+                    return True
+                tag = (group.attributes or {}).get(TAG) or {}
+                return tag.get("kind") == CAMPAIGN_KIND and user.has_perm(
+                    "authentik_core.change_group", group
+                )
+
+
+            def has_permission(request):
+                if not is_campaign_manager(request.user):
+                    return True
+                data = request.data
+                if not hasattr(data, "keys"):
+                    raise PermissionDenied("expected a JSON object")
+                if endpoint == "core/groups:create":
+                    only(data.keys(), GROUP_CREATE_FIELDS)
+                    parents = data.get("parents") or []
+                    if len(parents) != 1 or not allowed_parent(request.user, parents[0]):
+                        raise PermissionDenied(
+                            "campaign-manager's groups go under the base group or one of its campaign groups"
+                        )
+                    return True
+                if endpoint == "core/groups:partial_update":
+                    only(data.keys(), GROUP_CHANGE_FIELDS)
+                    return True
+                if endpoint == "core/users:partial_update":
+                    only(data.keys(), USER_CHANGE_FIELDS)
+                    return True
+                # PUT replaces fields the request leaves out, children among them.
+                raise PermissionDenied("campaign-manager changes objects with PATCH")
+
+
+            def has_object_permission(request, obj):
+                if not is_campaign_manager(request.user):
+                    return True
+                if endpoint != "core/users:partial_update":
+                    return True
+                if (
+                    obj.type not in BANNABLE_TYPES
+                    or obj.is_superuser
+                    or obj.all_groups().filter(name=PROTECTED_GROUP).exists()
+                ):
+                    raise PermissionDenied("campaign-manager may not change this account")
+                return True

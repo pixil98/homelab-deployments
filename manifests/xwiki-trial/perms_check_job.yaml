@@ -38,7 +38,7 @@ spec:
               value: https://auth.${vals_info_cluster_domain}
             # Whether perms_blueprint.yaml has the permission check yet.
             - name: CHECK_BOUND
-              value: "no"
+              value: "yes"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -1,0 +1,68 @@
+# Stands in for campaign-manager in the permissions trial; see
+# perms-check.sh. To run it again, change anything in its pod spec or the
+# script, and Flux replaces the Job.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: perms-cm
+  namespace: xwiki-trial
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: xwiki-perms-check
+  namespace: xwiki-trial
+  annotations:
+    # Jobs are immutable; let Flux replace this one when it changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: perms-cm
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+          command: ["/bin/sh", "/scripts/perms-check.sh"]
+          env:
+            - name: AUTH_URL
+              value: https://auth.${vals_info_cluster_domain}
+            # Whether perms_blueprint.yaml has the permission check yet.
+            - name: CHECK_BOUND
+              value: "no"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: tokens
+              mountPath: /var/run/secrets/ugre
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: xwiki-perms-jobs
+        - name: tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: ugre-authentik
+                  expirationSeconds: 600
+                  path: authentik

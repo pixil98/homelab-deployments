@@ -1,13 +1,16 @@
 # TODO
 
-## Switch campaign-manager's XWiki calls to Authentik access tokens
+## Remove the XWiki token gateway once Authentik sends `at+jwt`
 
-For now campaign-manager calls XWiki's REST API with a stored password for
-its own XWiki account. The goal is for it to call XWiki the same way it calls
-Authentik: swap its Kubernetes service account token for an Authentik access
-token, and send that. Then no password is stored anywhere.
+campaign-manager calls XWiki's REST API through the token gateway, a sidecar
+in XWiki's pod. campaign-manager swaps its Kubernetes service account token
+for an Authentik access token, the same way it does to call Authentik, and
+sends that to the gateway. The gateway checks the token and passes the request
+on to XWiki with the same claims in a token XWiki accepts. Once Authentik can
+send `typ: at+jwt`, XWiki can take Authentik's tokens directly and the gateway
+goes away.
 
-### Why it's blocked
+### Why the gateway exists
 
 XWiki's OIDC authenticator (2.32.0) only accepts access tokens whose JWT
 header has `typ: at+jwt`, which RFC 9068 requires resource servers to check.
@@ -19,23 +22,22 @@ Authentik (2026.11.1) always sends `typ: JWT` and has no setting to change it.
   https://github.com/goauthentik/authentik/pull/27855 lets a token name the
   service it's for in `aud`, but doesn't change `typ`
 
-### What we need
+### What the switch needs
 
 - An Authentik release that can issue access tokens with `typ: at+jwt`.
   Authentik is deployed from flux-core, so the upgrade is a platform change.
-- An Authentik provider for XWiki's API: `client_credentials`, with the
-  Kubernetes service account source as a JWT federation source, and a policy
-  that lets only campaign-manager's service account through.
-- XWiki's external token settings (`oidc.externalToken.*`) pointed at that
-  provider's issuer, JWKS and audience.
-- campaign-manager's service user in the Authentik group that XWiki gives the
-  rights it needs.
-- campaign-manager's wiki client sending the swapped token in place of the
-  password.
-- The password removed: its Secret, whatever generates it, and the password on
-  campaign-manager's XWiki account.
+- XWiki's external token settings (`oidc.externalToken.*`) pointed back at the
+  Authentik provider's issuer and JWKS, with `algorithms=RS256`. Drop
+  `userIssuer`: the tokens' own issuer is then Authentik's, which is what the
+  users already record, so they stay the same users.
+- campaign-manager calling XWiki's own address in place of the gateway's.
+- The gateway removed: its container, its Service, and its repo archived.
 
-The XWiki trial already has all of this except the Authentik release:
-`manifests/xwiki-trial/`, or commit 6d7f192 if it's been torn down. Its
-`m2m-check.sh` step 3 should pass once Authentik sends `at+jwt`. XWiki stops
-at the `typ` check today, so we haven't seen whether anything after it fails.
+The XWiki trial runs the gateway: `manifests/xwiki-trial/`, or commit e025a9a
+if it's been torn down. Its `m2m-check.sh` steps 3 to 7 check it.
+
+If the gateway ever has to go before Authentik is ready, the fallback is a
+stored password for campaign-manager's own XWiki account. The trial's account
+check (`account-check.sh`) shows that works, and that ordinary accounts can't
+make the same calls. Its weak spot: anyone who can reach XWiki's password
+login can lock the account out.

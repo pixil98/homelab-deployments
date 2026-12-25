@@ -94,8 +94,10 @@ should stay canonical lives in `handbook:` and is never copied.
 
 ## Provisioning a campaign from the service
 
-The wiki's part of it. `CAMPAIGN_SERVICE.md` at the root of this branch covers
-the whole service, including authentik and inviting people.
+The wiki's part of it, as the first prototype does it. `CAMPAIGN_SERVICE.md`,
+now in git history, covered the whole prototype service. `DESIGN.md` at the
+root of this branch has the design it's being rebuilt to, with XWiki in place
+of DokuWiki.
 
 Everything goes through DokuWiki's JSON-RPC API at
 `https://wiki.<domain>/lib/exe/jsonrpc.php`.

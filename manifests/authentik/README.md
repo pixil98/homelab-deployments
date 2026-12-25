@@ -92,9 +92,9 @@ the authentik API, in the shape above, and the wiki namespace's ACL rules
 under the same slug. No campaign is declared in git: `epic` began as a
 blueprint, removed once the service had taken it over.
 
-`CAMPAIGN_SERVICE.md` at the root of this branch lists every step across
-authentik, Mapper and the wiki, for creating a campaign and for inviting
-someone into one.
+`CAMPAIGN_SERVICE.md`, now in git history, listed every step the first
+prototype takes across authentik, Mapper and the wiki. `DESIGN.md` at the
+root of this branch has the design it's being rebuilt to.
 
 ## Note on slugs
 

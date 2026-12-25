@@ -1,9 +1,12 @@
 # campaign-manager
 
-The campaign service (`CAMPAIGN_SERVICE.md` at the root of this branch), from
-github.com/pixil98/campaign-manager, at `campaigns.${cluster_domain}`. It
-creates campaigns and adds or invites people into them, across authentik and
-the wiki.
+The campaign service, from github.com/pixil98/campaign-manager, at
+`campaigns.${cluster_domain}`. It creates campaigns and adds or invites people
+into them, across authentik and the wiki.
+
+This is the first prototype, which `CAMPAIGN_SERVICE.md` (now in git history)
+described. It's being rewritten to the design in `DESIGN.md` at the root of
+this branch.
 
 ## What it is made of
 

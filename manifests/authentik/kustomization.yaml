@@ -8,4 +8,3 @@ resources:
   - wiki_provider.yaml
   - wiki_icon.yaml
   - device_code_flow.yaml
-  - campaign_manager_removal.yaml

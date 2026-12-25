@@ -90,7 +90,7 @@ Two things the expressions do deliberately:
 There's no way to add one right now. The first prototype of campaign-manager
 created a campaign's groups over the authentik API, and it was removed on
 2026-12-25, along with its provider, account and the `epic` test campaign's
-groups (`campaign_manager_removal.yaml`, to delete once it has applied). The
+groups. The
 device code flow its command line logged in through stays, in
 `device_code_flow.yaml`, for the next one.
 

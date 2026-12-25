@@ -242,10 +242,10 @@ stringData:
           meta_launch_url: blank://blank
           policy_engine_mode: all
       # authentik checks an assertion's signature and expiry, but not who it
-      # is for or from. This policy pins both: only the trial's two service
+      # is for or from. This policy pins both: only the trial's service
       # accounts' tokens, minted for the ugre-authentik audience, get through.
       # m2m-unprepared has no pre-created user, to show what happens without
-      # one.
+      # one. perms-cm is the permissions trial's (perms_blueprint.yaml).
       - model: authentik_policies_expression.expressionpolicy
         id: policy_m2m_callers
         identifiers: { name: xwiki-trial-m2m-callers }
@@ -256,6 +256,7 @@ stringData:
             callers = {
                 "system:serviceaccount:xwiki-trial:m2m-client",
                 "system:serviceaccount:xwiki-trial:m2m-unprepared",
+                "system:serviceaccount:xwiki-trial:perms-cm",
             }
             jwt = request.context.get("oauth_jwt") or {}
             audience = jwt.get("aud") or []

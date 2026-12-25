@@ -12,6 +12,7 @@ resources:
   - m2m_check_job.yaml
   - account_check_job.yaml
   - authentik_blueprint.yaml
+  - perms_blueprint.yaml
 # Hashed names, so a change to any of these rolls whatever mounts it.
 configMapGenerator:
   - name: xwiki-config

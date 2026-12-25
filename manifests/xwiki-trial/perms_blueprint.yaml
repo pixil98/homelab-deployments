@@ -1,0 +1,128 @@
+# authentik side of the permissions trial; see README.md. A service account,
+# perms-cm, stands in for campaign-manager: can it manage the members of only
+# the groups it creates (initial permissions), and can a permission check stop
+# it from escalating past them? Applied to the auth namespace like the other
+# trial blueprint. Deleting this Secret does not delete what it made: set
+# every entry to state: absent first.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-xwiki-trial-perms
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  xwiki-trial-perms.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - XWiki trial permissions
+    entries:
+      # Stands in for `campaigns`: the one group campaign groups may sit under.
+      - model: authentik_core.group
+        id: group_base
+        identifiers: { name: xwtrial-perms-base }
+        state: present
+        attrs:
+          name: xwtrial-perms-base
+      # Stands in for every group campaign-manager must not reach, like
+      # `campaigns-admin` or another app's admin group. No policy bindings, so
+      # getting into it during the check grants nothing.
+      - model: authentik_core.group
+        id: group_privileged
+        identifiers: { name: xwtrial-perms-privileged }
+        state: present
+        attrs:
+          name: xwtrial-perms-privileged
+
+      # Global permissions campaign-manager needs: create groups, find groups
+      # and users, and change users (to ban them). Member permissions come
+      # from the initial permissions below, on its own groups only.
+      - model: authentik_rbac.role
+        id: role_cm
+        identifiers: { name: xwtrial-cm }
+        state: present
+        attrs:
+          name: xwtrial-cm
+          permissions:
+            - authentik_core.add_group
+            - authentik_core.view_group
+            - authentik_core.view_user
+            - authentik_core.change_user
+      # When a holder of the role creates a group through the API, authentik
+      # gives the role these permissions on that group alone.
+      - model: authentik_rbac.initialpermissions
+        identifiers: { name: xwtrial-cm groups }
+        state: present
+        attrs:
+          name: xwtrial-cm groups
+          role: !KeyOf role_cm
+          permissions:
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, view_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, change_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, delete_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, add_user_to_group]]
+            - !Find [auth.permission, [content_type__app_label, authentik_core], [codename, remove_user_from_group]]
+      - model: authentik_core.group
+        id: group_cm
+        identifiers: { name: xwtrial-cm-service }
+        state: present
+        attrs:
+          name: xwtrial-cm-service
+          roles: [ !KeyOf role_cm ]
+
+      # perms-cm's user, made before its first token swap, like m2m-client's
+      # in the other trial blueprint, and for the same reasons.
+      - model: authentik_core.user
+        identifiers: { username: perms-cm@xwiki-trial }
+        state: present
+        attrs:
+          username: perms-cm@xwiki-trial
+          name: Kubernetes service account xwiki-trial/perms-cm
+          type: service_account
+          path: goauthentik.io/sources/ugre-kubernetes
+          is_active: true
+          attributes:
+            goauthentik.io/user/generated: true
+            kubernetes_subject: system:serviceaccount:xwiki-trial:perms-cm
+            kubernetes_namespace: xwiki-trial
+          groups:
+            - !KeyOf group_cm
+
+      # People and accounts the check acts on. None can log in: no password,
+      # and no application binding. is_active is set so a check that fails
+      # halfway is undone at the next apply.
+      - model: authentik_core.user
+        identifiers: { username: xwtrial-perms-target }
+        state: present
+        attrs:
+          username: xwtrial-perms-target
+          name: XWiki trial perms target
+          type: internal
+          path: xwiki-trial
+          is_active: true
+          attributes: {}
+          groups: []
+      # A member of the privileged group, which campaign-manager must not ban.
+      - model: authentik_core.user
+        identifiers: { username: xwtrial-perms-protected }
+        state: present
+        attrs:
+          username: xwtrial-perms-protected
+          name: XWiki trial perms protected
+          type: internal
+          path: xwiki-trial
+          is_active: true
+          groups:
+            - !KeyOf group_privileged
+      # Another service's account, which campaign-manager must not deactivate.
+      - model: authentik_core.user
+        identifiers: { username: xwtrial-perms-service }
+        state: present
+        attrs:
+          username: xwtrial-perms-service
+          name: XWiki trial perms service
+          type: service_account
+          path: xwiki-trial
+          is_active: true

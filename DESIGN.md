@@ -2,8 +2,8 @@
 
 Worked out from 2026-12-19 to 2026-12-25. Decisions are marked with their
 date. This replaces `CAMPAIGN_SERVICE.md`, which described the first
-prototype: the campaign-manager, DokuWiki and mapper builds deployed today.
-It's in git history.
+prototype: its campaign-manager (removed 2026-12-25), and the DokuWiki and
+mapper builds still deployed. It's in git history.
 
 This is the contract between the pieces of the system:
 

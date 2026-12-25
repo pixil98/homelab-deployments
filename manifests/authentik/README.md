@@ -87,14 +87,17 @@ Two things the expressions do deliberately:
 
 ## Adding a campaign
 
-`mpr campaign create <slug>` has campaign-manager create the two groups over
-the authentik API, in the shape above, and the wiki namespace's ACL rules
-under the same slug. No campaign is declared in git: `epic` began as a
-blueprint, removed once the service had taken it over.
+There's no way to add one right now. The first prototype of campaign-manager
+created a campaign's groups over the authentik API, and it was removed on
+2026-12-25, along with its provider, account and the `epic` test campaign's
+groups (`campaign_manager_removal.yaml`, to delete once it has applied). The
+device code flow its command line logged in through stays, in
+`device_code_flow.yaml`, for the next one.
 
-`CAMPAIGN_SERVICE.md`, now in git history, listed every step the first
-prototype takes across authentik, Mapper and the wiki. `DESIGN.md` at the
-root of this branch has the design it's being rebuilt to.
+The next campaign-manager uses a different group shape, described in
+`DESIGN.md` at the root of this branch, and the blueprints here move to it
+along with it. Until then, the group model above is what Mapper and the wiki
+read today.
 
 ## Note on slugs
 

@@ -49,8 +49,8 @@ install_plugin oauth cosmocode/dokuwiki-plugin-oauth 2026-10-29@c5070fd35efc712b
 install_plugin oauthgeneric cosmocode/dokuwiki-plugin-oauthgeneric 2025-10-02@b5a56539fa613753e7163ae291ba7b759033040f
 
 # The rules in the managed acl.auth.php replace whatever the live file has for
-# the same scope and subject. Every other live rule, such as the per-campaign
-# rules the campaign service adds, is kept as it is.
+# the same scope and subject. Every other live rule, such as per-campaign
+# rules added through the ACL manager, is kept as it is.
 managed=/config/acl.auth.php
 acl=$conf/acl.auth.php
 next=$(mktemp -p "$conf")
@@ -71,46 +71,9 @@ if [ ! -f "$users" ]; then
   echo "created empty user file"
 fi
 
-# campaign-manager's wiki account. Its password field is "!", which matches no
-# password: it only ever signs in with the API token below, which DokuWiki
-# checks before any other login. Its group is a superuser and the only one
-# allowed the API (dokuwiki_config.yaml). The address is unroutable on
-# purpose; the oauth plugin matches accounts by email, so it must be one no
-# authentik user has.
-account=campaign-manager
-if ! grep -q "^$account:" "$users"; then
-  printf '%s:!:Campaign manager:%s@wiki.invalid:%s\n' "$account" "$account" "$account" >> "$users"
-  echo "added the $account account"
+# The first campaign-manager's wiki account, which is gone. A no-op once its
+# line is removed; delete this once the wiki has started with it.
+if grep -q '^campaign-manager:' "$users"; then
+  sed -i '/^campaign-manager:/d' "$users"
+  echo "removed the campaign-manager account"
 fi
-
-# Delivers the account's API token to campaign-manager, as the Secret
-# campaign-manager/campaign-manager-wiki-token. DokuWiki hands back the stored
-# token for as long as it is valid, so this is the same token every start.
-# The token is signed with a salt that lives on this volume, which is why it is
-# minted here rather than kept in git.
-publish_token() {
-  local kube=/var/run/secrets/kube-api
-  local api=https://kubernetes.default.svc/api/v1/namespaces/campaign-manager/secrets
-  local name=campaign-manager-wiki-token
-  local token body
-
-  token=$(php -r 'define("DOKU_INC", "/var/www/html/"); require DOKU_INC . "inc/init.php";
-                  echo "\n", \dokuwiki\JWT::fromUser("campaign-manager")->getToken(), "\n";' | tail -n 1) || return 1
-  case "$token" in
-    eyJ*.*.*) ;;
-    *) echo "minting gave no token" >&2; return 1 ;;
-  esac
-
-  body=$(printf '{"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "%s"}, "type": "Opaque", "stringData": {"token": "%s"}}' "$name" "$token")
-  kube_api() {
-    curl --fail --silent --show-error --output /dev/null --cacert "$kube/ca.crt" \
-      -H "Authorization: Bearer $(cat "$kube/token")" -H "Content-Type: application/json" "$@"
-  }
-  # Replace it if it exists, otherwise create it.
-  kube_api -X PUT --data "$body" "$api/$name" 2> /dev/null || kube_api -X POST --data "$body" "$api" || return 1
-  echo "published the $account API token"
-}
-
-# A failure only warns: the wiki has to start whether or not campaign-manager
-# is deployed yet. Restarting the wiki publishes it again.
-publish_token || echo "warning: could not publish the $account API token" >&2

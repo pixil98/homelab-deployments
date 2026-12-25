@@ -1,0 +1,41 @@
+# The device code login that mpr, campaign-manager's command line, uses: mpr
+# prints a link, the person logs in there, and mpr keeps a refresh token.
+# authentik's device page, where that link leads, answers 404 unless the brand
+# has a device code flow. The flow only asks for the code when the link lacks
+# it; authentik adds that stage itself, then sends the person through the
+# provider's own login and authorization, so the flow is empty and needs no
+# login of its own. Moved here from the first campaign-manager's provider
+# blueprint, so it outlives that provider.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-device-code-flow
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  device-code-flow.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - Device code flow
+    entries:
+      - model: authentik_flows.flow
+        id: device_code_flow
+        identifiers: { slug: device-code }
+        state: present
+        attrs:
+          name: Device code
+          slug: device-code
+          title: Log in on another device
+          designation: stage_configuration
+          authentication: none
+
+      # Only the device code flow is set, so the default brand blueprint, which
+      # creates the brand and nothing after, keeps the rest.
+      - model: authentik_brands.brand
+        identifiers: { domain: authentik-default }
+        state: present
+        attrs:
+          flow_device_code: !KeyOf device_code_flow

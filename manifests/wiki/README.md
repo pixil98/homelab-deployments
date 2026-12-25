@@ -17,10 +17,8 @@ shared namespace, `handbook:`, is readable by every campaign.
 | Settings (login, privacy, access defaults) | `dokuwiki_config.yaml`, mounted as `conf/local.protected.php` and `conf/plugins.protected.php` | git only; the admin UI shows them as locked |
 | Plugins (`oauth`, `oauthgeneric`) | pinned `tag@commit` in `prepare-storage.sh` | Renovate |
 | Base ACL rules | `acl.auth.php` here | git; rewritten into the volume on every start |
-| Campaign ACL rules | `conf/acl.auth.php` on the volume | the campaign service, or the ACL manager |
+| Campaign ACL rules | `conf/acl.auth.php` on the volume | the ACL manager (the first campaign-manager added them over the API) |
 | Accounts | `conf/users.auth.php` on the volume | the oauth plugin, from authentik, at every login |
-| campaign-manager's account | the same file | `prepare-storage.sh`, once |
-| campaign-manager's API token | minted on the volume, delivered as the Secret `campaign-manager/campaign-manager-wiki-token` | `prepare-storage.sh`, on every start |
 | Pages and media | `data/` on the volume | people |
 
 `prepare-storage.sh` runs as an init container before every start. It installs
@@ -92,39 +90,18 @@ to be edited: working documents a campaign fills in (charts, lists, meeting
 notes) get copied into `<slug>:` at provisioning time; reference material that
 should stay canonical lives in `handbook:` and is never copied.
 
-## Provisioning a campaign from the service
+## Campaigns from campaign-manager
 
-The wiki's part of it, as the first prototype does it. `CAMPAIGN_SERVICE.md`,
-now in git history, covered the whole prototype service. `DESIGN.md` at the
-root of this branch has the design it's being rebuilt to, with XWiki in place
-of DokuWiki.
+The first prototype of campaign-manager added each campaign's rules and
+seeded its pages through DokuWiki's JSON-RPC API, as a local superuser
+account with an API token the wiki minted for it. It was removed on
+2026-12-25, along with the API, that account and its token. The `epic` test
+campaign's rules and pages are still on the volume, but its groups are gone
+from authentik, so the rules grant nothing.
 
-Everything goes through DokuWiki's JSON-RPC API at
-`https://wiki.<domain>/lib/exe/jsonrpc.php`.
-
-1. **Rules** — `plugin.acl.addAcl` with scope `<slug>:*`, once for
-   `@mapper-<slug>-mapper` at level 1 and once for `@mapper-<slug>-officer` at
-   level 16. It adds or updates, so repeating it is safe, and it does the name
-   encoding itself.
-2. **Seed from template** — `core.listPages` on `templates`, then
-   `core.getPage` and `core.savePage` for each working document under
-   `<slug>:`.
-
-The API is on for campaign-manager alone (`remote` and `remoteuser` in
-`dokuwiki_config.yaml`); everyone else gets 401. Its account is a local one,
-`campaign-manager`, with no usable password and the `campaign-manager` group,
-which is a superuser so it can add ACL rules. It signs in with an API token,
-which DokuWiki checks before the authentik login runs. No authentik user can
-carry that group, since the `wiki_groups` claim only holds mapper groups.
-
-The token is signed with a salt on the volume, so it cannot be made outside
-the wiki. `prepare-storage.sh` mints it on every start (DokuWiki hands back
-the stored one while it is valid) and writes it into the Secret
-`campaign-manager/campaign-manager-wiki-token`. It does this with a service
-account token mounted into the init container alone, so the PHP app itself
-has no Kubernetes credentials. If that fails, for example because
-campaign-manager is not deployed yet, the wiki starts anyway with a warning.
-Restarting the wiki publishes the token again.
+The next campaign-manager talks to XWiki instead (`DESIGN.md` at the root of
+this branch). Until XWiki replaces DokuWiki, a campaign's rules go in through
+the ACL manager.
 
 ## Break-glass
 

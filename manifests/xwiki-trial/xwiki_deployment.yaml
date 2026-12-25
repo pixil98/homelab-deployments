@@ -18,6 +18,12 @@ spec:
       app.kubernetes.io/name: xwiki
   template:
     metadata:
+      annotations:
+        # Changing this restarts XWiki. XWiki keeps its record of failed
+        # logins in memory, and a login that failed 3 times in 5 minutes stays
+        # refused until a restart or an admin resets it. Last changed to clear
+        # TrialService, which the first account check locked out.
+        xwiki-trial/restarted-for: account-check-lockout-2026-12-25
       labels:
         app.kubernetes.io/instance: xwiki-trial
         app.kubernetes.io/name: xwiki

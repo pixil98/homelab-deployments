@@ -63,7 +63,8 @@ allowed() {
 refused() {
   case "$2" in
     401 | 403) echo "PASS: $1 was refused ($2)" ;;
-    *) echo "FAIL: $1 was allowed ($2)"; failed=1 ;;
+    200 | 201 | 202 | 204) echo "FAIL: $1 was allowed ($2)"; failed=1 ;;
+    *) echo "FAIL: $1 can't be judged ($2)"; failed=1 ;;
   esac
 }
 
@@ -77,9 +78,9 @@ undo_object() {
 }
 
 # Bootstrap makes the accounts. Wait for them as a guest, never by logging
-# in: after 3 failed logins in 5 minutes XWiki starts refusing that login,
-# and failures from trying too early kept the first run locked out. Then wait
-# out those 5 minutes, in case anything failed a login as these accounts.
+# in: once a login fails 3 times in 5 minutes, XWiki refuses it until it
+# restarts or an admin resets it. The first run tried TrialService's login
+# before the account existed and locked it out that way.
 tries=0
 until [ "$(curl -s -o /dev/null -w '%{http_code}' "$pages/XWiki/pages/TrialPlain")" = 200 ]; do
   tries=$((tries + 1))
@@ -89,7 +90,6 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' "$pages/XWiki/pages/TrialPlain
   fi
   sleep 10
 done
-sleep 330
 
 echo "== Logging in with a password"
 allowed "TrialService reads TrialC1, which only its groups and admins can" \

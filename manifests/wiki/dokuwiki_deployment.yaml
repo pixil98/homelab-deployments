@@ -23,7 +23,10 @@ spec:
         app.kubernetes.io/instance: wiki
         app.kubernetes.io/name: dokuwiki
     spec:
-      # Nothing here talks to the Kubernetes API.
+      # Nothing here talks to the Kubernetes API. Named explicitly: leaving it
+      # out kept the old dokuwiki account, through the deprecated
+      # serviceAccount field Kubernetes copies it into.
+      serviceAccountName: default
       automountServiceAccountToken: false
       # www-data, the user the image itself drops to when started as root.
       securityContext:

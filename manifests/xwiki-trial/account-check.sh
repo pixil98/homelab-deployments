@@ -76,20 +76,24 @@ undo_object() {
   fi
 }
 
-# Bootstrap makes the accounts; wait for TrialService to log in and see
-# TrialC1, which only its campaign's groups and admins can.
+# Bootstrap makes the accounts. Wait for them as a guest, never by logging
+# in: after 3 failed logins in 5 minutes XWiki starts refusing that login,
+# and failures from trying too early kept the first run locked out. Then wait
+# out those 5 minutes, in case anything failed a login as these accounts.
 tries=0
-until [ "$(as "$service" "$pages/TrialC1/pages/WebHome")" = 200 ]; do
+until [ "$(curl -s -o /dev/null -w '%{http_code}' "$pages/XWiki/pages/TrialPlain")" = 200 ]; do
   tries=$((tries + 1))
   if [ "$tries" -ge 120 ]; then
-    echo "FAIL: TrialService never got in"
+    echo "FAIL: bootstrap never made the accounts"
     exit 1
   fi
   sleep 10
 done
+sleep 330
 
 echo "== Logging in with a password"
-allowed "TrialService reads TrialC1" 200
+allowed "TrialService reads TrialC1, which only its groups and admins can" \
+  "$(as "$service" "$pages/TrialC1/pages/WebHome")"
 code=$(put_page "$plain" "$pages/TrialPlain/pages/WebHome" "TrialPlain's page")
 allowed "TrialPlain logs in and makes a page in a space with no rights of its own" "$code"
 refused "TrialPlain reading TrialC1" "$(as "$plain" "$pages/TrialC1/pages/WebHome")"

@@ -75,51 +75,6 @@ spec:
               mountPath: /m2
             - name: config
               mountPath: /config
-        # Builds the token gateway from its source in the token-gateway-src
-        # ConfigMap, a shortcut for the trial. Outside it, the gateway gets its
-        # own repo and image.
-        - name: build-token-gateway
-          image: docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
-          imagePullPolicy: IfNotPresent
-          command:
-            - /bin/sh
-            - -c
-            - mkdir -p /work/src && cp /src/* /work/src/ && cd /work/src && go build -trimpath -o /gateway/token-gateway .
-          env:
-            - name: CGO_ENABLED
-              value: "0"
-            # Builds with the image's Go; never downloads another.
-            - name: GOTOOLCHAIN
-              value: local
-            # go.sum pins every module the build downloads.
-            - name: GOFLAGS
-              value: -mod=readonly
-            - name: HOME
-              value: /work
-            - name: GOPATH
-              value: /work/go
-            - name: GOCACHE
-              value: /work/cache
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 65532
-            runAsGroup: 65532
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              memory: 1Gi
-          volumeMounts:
-            - name: token-gateway-src
-              mountPath: /src
-            - name: token-gateway-work
-              mountPath: /work
-            - name: token-gateway-bin
-              mountPath: /gateway
       containers:
         - name: xwiki
           image: docker.io/library/xwiki:18.10.1-postgres-tomcat@sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
@@ -178,14 +133,13 @@ spec:
             - name: lib
               mountPath: /usr/local/tomcat/webapps/ROOT/WEB-INF/lib
         # Checks authentik tokens for XWiki's API and passes requests on to
-        # XWiki with a token XWiki accepts; see token-gateway/main.go. No
-        # readiness probe: a gateway that isn't ready would take XWiki's
-        # browser traffic down with it, since the pod is ready only when every
-        # container is.
+        # XWiki with a token XWiki accepts; see
+        # https://github.com/pixil98/token-gateway. No readiness probe: a
+        # gateway that isn't ready would take XWiki's browser traffic down
+        # with it, since the pod is ready only when every container is.
         - name: token-gateway
-          image: gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+          image: ghcr.io/pixil98/token-gateway:main@sha256:039f355c09293abd90949dd28182d616e826db211974e3c7c6584b7c8037069c
           imagePullPolicy: IfNotPresent
-          command: ["/gateway/token-gateway"]
           env:
             - name: UPSTREAM_ISSUER
               value: https://auth.${vals_info_cluster_domain}/application/o/xwiki-trial-m2m/
@@ -213,10 +167,6 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
-          volumeMounts:
-            - name: token-gateway-bin
-              mountPath: /gateway
-              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -228,10 +178,3 @@ spec:
         - name: config
           configMap:
             name: xwiki-config
-        - name: token-gateway-src
-          configMap:
-            name: token-gateway-src
-        - name: token-gateway-work
-          emptyDir: {}
-        - name: token-gateway-bin
-          emptyDir: {}

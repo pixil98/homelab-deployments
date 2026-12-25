@@ -17,7 +17,7 @@ Teardown).
 | authentik: test groups, the wiki provider, a machine-to-machine provider, and ugre's service account issuer as a source | `authentik_blueprint.yaml` |
 | Generated passwords, kept only in the cluster: the superadmin's and the account check's two accounts | `passwords_job.yaml`, `generate-passwords.sh` |
 | Bootstrap: test groups and accounts in XWiki, and admin rights for the service group | `bootstrap_job.yaml`, `bootstrap.sh` |
-| The token gateway, a sidecar in XWiki's pod, built from source by an init container, and its Service `xwiki-gateway` | `token-gateway/`, `xwiki_deployment.yaml`, `xwiki_service.yaml` |
+| The token gateway ([pixil98/token-gateway](https://github.com/pixil98/token-gateway)), a sidecar in XWiki's pod, and its Service `xwiki-gateway` | `xwiki_deployment.yaml`, `xwiki_service.yaml` |
 | The machine-to-machine checks | `m2m_check_job.yaml`, `m2m-lib.sh`, `m2m-check.sh`, `m2m-unprepared.sh` |
 | The account check | `account_check_job.yaml`, `account-check.sh` |
 
@@ -52,8 +52,9 @@ cleanup task would delete it.
 XWiki only accepts bearer tokens marked `typ: at+jwt` (RFC 9068), and
 authentik marks its access tokens `typ: JWT`
 ([authentik#22070](https://github.com/goauthentik/authentik/issues/22070)).
-Services call XWiki's API through the gateway at `xwiki-gateway:8081`
-instead. For each request, it:
+Services call XWiki's API through the gateway,
+[pixil98/token-gateway](https://github.com/pixil98/token-gateway), at
+`xwiki-gateway:8081` instead. For each request, it:
 
 1. checks the authentik token: signed by the machine-to-machine provider's
    key (RS256), its issuer, audience `xwiki-trial-m2m`, an expiry that hasn't
@@ -70,10 +71,10 @@ users' issuer, so they stay the same XWiki users once XWiki takes authentik's
 tokens directly.
 
 The gateway refuses with 401 and a plain-text body, and never passes a
-refused request on. Its tests (`go test ./...` in `token-gateway/`) cover the
-refusals: no token, another scheme, not a JWT, another key, an unpublished
-key, HMAC with the public key, unsigned, another issuer or audience, expired,
-no expiry, no subject.
+refused request on. Its repo's tests cover the refusals: no token, another
+scheme, not a JWT, another key, an unpublished key, HMAC with the public key,
+unsigned, another issuer or audience, expired, no expiry, no subject. It was
+first tried here built from source (commit e025a9a).
 
 The m2m check's steps 3 to 7 cover it in the cluster: writing a page and
 reading `TrialC1` through the gateway, XWiki still refusing authentik's token

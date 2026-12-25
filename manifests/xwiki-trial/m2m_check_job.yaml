@@ -21,6 +21,11 @@ spec:
   suspend: false
   backoffLimit: 0
   template:
+    metadata:
+      annotations:
+        # Changing this runs the check again. Last changed to check the
+        # gateway's published image.
+        xwiki-trial/run-for: token-gateway-image
     spec:
       serviceAccountName: m2m-client
       automountServiceAccountToken: false

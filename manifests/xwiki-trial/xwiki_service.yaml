@@ -14,3 +14,22 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+---
+# The token gateway in XWiki's pod, for services calling XWiki's API with
+# authentik tokens. Not on the ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: xwiki-gateway
+  namespace: xwiki-trial
+  labels:
+    app.kubernetes.io/instance: xwiki-trial
+    app.kubernetes.io/name: xwiki
+spec:
+  selector:
+    app.kubernetes.io/instance: xwiki-trial
+    app.kubernetes.io/name: xwiki
+  ports:
+    - name: token-api
+      port: 8081
+      targetPort: token-api

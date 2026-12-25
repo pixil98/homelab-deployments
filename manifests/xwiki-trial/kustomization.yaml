@@ -22,6 +22,14 @@ configMapGenerator:
       - oidc-pom.xml
       - xwiki.properties
       - xwiki.cfg
+  - name: token-gateway-src
+    namespace: xwiki-trial
+    files:
+      - token-gateway/go.mod
+      - token-gateway/go.sum
+      - token-gateway/main.go
+      - token-gateway/gateway.go
+      - token-gateway/keys.go
   - name: xwiki-jobs
     namespace: xwiki-trial
     files:

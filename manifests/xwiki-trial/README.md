@@ -17,6 +17,7 @@ Teardown).
 | authentik: test groups, the wiki provider, a machine-to-machine provider, and ugre's service account issuer as a source | `authentik_blueprint.yaml` |
 | Generated passwords, kept only in the cluster: the superadmin's and the account check's two accounts | `passwords_job.yaml`, `generate-passwords.sh` |
 | Bootstrap: test groups and accounts in XWiki, and admin rights for the service group | `bootstrap_job.yaml`, `bootstrap.sh` |
+| The token gateway, a sidecar in XWiki's pod, built from source by an init container, and its Service `xwiki-gateway` | `token-gateway/`, `xwiki_deployment.yaml`, `xwiki_service.yaml` |
 | The machine-to-machine checks | `m2m_check_job.yaml`, `m2m-lib.sh`, `m2m-check.sh`, `m2m-unprepared.sh` |
 | The account check | `account_check_job.yaml`, `account-check.sh` |
 
@@ -45,6 +46,39 @@ blueprint creates `m2m-client@xwiki-trial` ahead of its first swap and puts it
 in `xwtrial-service`, so its token carries that group like a person's would.
 Left to the swap, authentik would create the user with an expiry and its
 cleanup task would delete it.
+
+## Token gateway
+
+XWiki only accepts bearer tokens marked `typ: at+jwt` (RFC 9068), and
+authentik marks its access tokens `typ: JWT`
+([authentik#22070](https://github.com/goauthentik/authentik/issues/22070)).
+Services call XWiki's API through the gateway at `xwiki-gateway:8081`
+instead. For each request, it:
+
+1. checks the authentik token: signed by the machine-to-machine provider's
+   key (RS256), its issuer, audience `xwiki-trial-m2m`, an expiry that hasn't
+   passed, and a subject
+2. copies its claims into a new token marked `at+jwt`, with the same expiry
+   and the gateway as issuer, signed with a key the gateway makes when it
+   starts and keeps only in memory
+3. passes the request on to XWiki on `127.0.0.1:8080` with the new token
+
+XWiki reads the gateway's public key from `http://127.0.0.1:8082/jwks`, which
+only the pod can reach. XWiki accepts plain HTTP for keys only from a
+loopback address. `oidc.externalToken.userIssuer` records authentik as the
+users' issuer, so they stay the same XWiki users once XWiki takes authentik's
+tokens directly.
+
+The gateway refuses with 401 and a plain-text body, and never passes a
+refused request on. Its tests (`go test ./...` in `token-gateway/`) cover the
+refusals: no token, another scheme, not a JWT, another key, an unpublished
+key, HMAC with the public key, unsigned, another issuer or audience, expired,
+no expiry, no subject.
+
+The m2m check's steps 3 to 7 cover it in the cluster: writing a page and
+reading `TrialC1` through the gateway, XWiki still refusing authentik's token
+sent directly, and the gateway refusing a missing, malformed or altered
+token. Read them with `kubectl -n xwiki-trial logs job/xwiki-m2m-check`.
 
 ## Manual checks
 
@@ -90,10 +124,10 @@ for name in ["m2m-client@xwiki-trial", "m2m-unprepared@xwiki-trial"]:
 
 ## Account check
 
-Until authentik can issue access tokens XWiki accepts, campaign-manager will
-call XWiki with a password for its own XWiki account. The
-`xwiki-account-check` Job checks that this works, and that an ordinary
-account can't make the same calls. Bootstrap makes two local accounts, with
+If the token gateway doesn't work out, campaign-manager falls back to
+calling XWiki with a password for its own XWiki account, until authentik can
+issue access tokens XWiki accepts. The `xwiki-account-check` Job checks that
+this works, and that an ordinary account can't make the same calls. Bootstrap makes two local accounts, with
 passwords from `passwords_job.yaml`:
 
 | Account | Stands in for | Rights |

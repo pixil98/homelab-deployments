@@ -35,7 +35,7 @@ spec:
       initContainers:
         # Same image as the app: it has the files prepare.sh starts from.
         - name: prepare
-          image: docker.io/library/xwiki:18.10.1-postgres-tomcat@sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
+          image: docker.io/library/xwiki:18.10.2-postgres-tomcat@sha256:775683ef68ea5766396436503a60950b472b832680321096995708c4d1f8a0f5
           imagePullPolicy: IfNotPresent
           command: ["/bin/bash", "/config/prepare.sh"]
           env:
@@ -77,7 +77,7 @@ spec:
               mountPath: /config
       containers:
         - name: xwiki
-          image: docker.io/library/xwiki:18.10.1-postgres-tomcat@sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
+          image: docker.io/library/xwiki:18.10.2-postgres-tomcat@sha256:775683ef68ea5766396436503a60950b472b832680321096995708c4d1f8a0f5
           imagePullPolicy: IfNotPresent
           env:
             - name: DB_HOST

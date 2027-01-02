@@ -98,6 +98,13 @@ The next campaign-manager uses a different group shape, described in
 along with it. Until then, the group model above is what Mapper and the wiki
 read today.
 
+## Test groups for campaign-manager v1
+
+`campaign_test.yaml` makes the three groups campaign-manager v1 goes by,
+`campaign-admins`, `campaign-officers` and `campaign-members`, with one test
+user in each: `test-admin`, `test-officer` and `test-member`. In production
+the groups are made by hand.
+
 ## Note on slugs
 
 The slug appears in group names, wiki paths and application launch URLs. For a

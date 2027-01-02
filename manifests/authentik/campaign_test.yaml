@@ -1,0 +1,62 @@
+# Test groups and users for campaign-manager v1. In production the groups
+# are made by hand; on ugre they're here so they're easy to recreate. The
+# users are only created, never updated, so campaign-manager can move them
+# between groups without this putting them back.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-blueprint-campaign-test
+  namespace: auth
+  labels:
+    goauthentik.io/blueprint: "true"
+type: Opaque
+stringData:
+  campaign-test.yaml: |
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Custom - Campaign test groups and users
+    entries:
+      - model: authentik_core.group
+        id: group_admins
+        identifiers: { name: campaign-admins }
+        state: present
+        attrs:
+          name: campaign-admins
+      - model: authentik_core.group
+        id: group_officers
+        identifiers: { name: campaign-officers }
+        state: present
+        attrs:
+          name: campaign-officers
+      - model: authentik_core.group
+        id: group_members
+        identifiers: { name: campaign-members }
+        state: present
+        attrs:
+          name: campaign-members
+
+      - model: authentik_core.user
+        identifiers: { username: test-admin }
+        state: created
+        attrs:
+          username: test-admin
+          name: Test Admin
+          type: internal
+          groups: [ !KeyOf group_admins ]
+      - model: authentik_core.user
+        identifiers: { username: test-officer }
+        state: created
+        attrs:
+          username: test-officer
+          name: Test Officer
+          type: internal
+          groups: [ !KeyOf group_officers ]
+      - model: authentik_core.user
+        identifiers: { username: test-member }
+        state: created
+        attrs:
+          username: test-member
+          name: Test Member
+          type: internal
+          groups: [ !KeyOf group_members ]

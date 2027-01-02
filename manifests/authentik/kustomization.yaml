@@ -7,4 +7,4 @@ resources:
   - mapper_provider.yaml
   - wiki_provider.yaml
   - wiki_icon.yaml
-  - device_code_flow.yaml
+  - test_data_removal.yaml

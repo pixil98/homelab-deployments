@@ -461,7 +461,9 @@ ugre runs Authentik 2026.11.1.
 ## XWiki trial results (2026-12-20 to 2026-12-25)
 
 XWiki 18.10.1 with OIDC plugin 2.32.0, on CNPG PostgreSQL 18, in the
-`xwiki-trial` namespace on ugre. Deployed through the `ugre` branch.
+`xwiki-trial` namespace on ugre. Deployed through the `ugre` branch, and
+torn down on 2027-01-02. Its manifests are in git history under
+`manifests/xwiki-trial/`, in the commit before the teardown.
 
 | # | Check | Result |
 |---|---|---|

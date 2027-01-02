@@ -33,8 +33,9 @@ Authentik (2026.11.1) always sends `typ: JWT` and has no setting to change it.
 - campaign-manager calling XWiki's own address in place of the gateway's.
 - The gateway removed: its container, its Service, and its repo archived.
 
-The XWiki trial runs the gateway: `manifests/xwiki-trial/`, or commit e025a9a
-if it's been torn down. Its `m2m-check.sh` steps 3 to 7 check it.
+The XWiki trial ran the gateway. It was torn down on 2027-01-02; its
+manifests are in git history under `manifests/xwiki-trial/`, in the commit
+before the teardown. Its `m2m-check.sh` steps 3 to 7 checked it.
 
 If the gateway ever has to go before Authentik is ready, the fallback is a
 stored password for campaign-manager's own XWiki account. The trial's account
